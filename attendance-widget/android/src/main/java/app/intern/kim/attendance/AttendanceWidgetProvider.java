@@ -1,6 +1,5 @@
 package app.intern.kim.attendance;
 
-import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
 import android.content.Context;
@@ -25,11 +24,6 @@ public class AttendanceWidgetProvider extends AppWidgetProvider {
     static void redrawSoon(Context context) {
         Context application = context.getApplicationContext();
         worker.execute(() -> AttendanceWidgetRefresh.redrawNow(application, false));
-    }
-
-    static PendingIntent broadcast(Context context, String action) {
-        Intent intent = new Intent(context, AttendanceWidgetProvider.class).setAction(action);
-        return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     @Override
