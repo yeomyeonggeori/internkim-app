@@ -27,9 +27,6 @@ struct AttendanceLiveActivity: Widget {
                         .multilineTextAlignment(.trailing)
                         .frame(maxWidth: 110)
                 }
-                DynamicIslandExpandedRegion(.bottom) {
-                    ClockOutButton()
-                }
             } compactLeading: {
                 Image(systemName: "bolt.fill").foregroundStyle(.purple)
             } compactTrailing: {
@@ -61,18 +58,13 @@ private struct AttendanceLockScreenView: View {
                         .lineLimit(1)
                 }
             }
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 2) {
-                    WorkedSince(start: state.countingFrom, isCompact: false)
-                        .font(.system(size: 28, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.white)
-                    Text(clockedInLine(state))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.6))
-                }
-                Spacer()
-                ClockOutButton()
-                    .frame(width: 110)
+            VStack(alignment: .leading, spacing: 2) {
+                WorkedSince(start: state.countingFrom, isCompact: false)
+                    .font(.system(size: 28, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white)
+                Text(clockedInLine(state))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.6))
             }
         }
     }
@@ -91,18 +83,6 @@ private struct WorkedSince: View {
             }
         } else {
             Text(start, style: .relative)
-        }
-    }
-}
-
-private struct ClockOutButton: View {
-    var body: some View {
-        if #available(iOS 17.0, *) {
-            Button(intent: ClockOutIntent()) {
-                Label("Clock out", systemImage: "arrow.right.from.line").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .tint(.white)
         }
     }
 }

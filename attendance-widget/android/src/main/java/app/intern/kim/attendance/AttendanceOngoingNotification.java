@@ -66,12 +66,7 @@ final class AttendanceOngoingNotification {
             .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(openApp(context))
-            .setDeleteIntent(dismissed(context, active.clockInAt))
-            .addAction(
-                R.drawable.attendance_widget_icon_mark_out,
-                context.getString(R.string.attendance_widget_clock_out),
-                AttendanceWidgetProvider.broadcast(context, AttendanceWidgetProvider.actionClockOut)
-            );
+            .setDeleteIntent(dismissed(context, active.clockInAt));
         return builder.setRequestPromotedOngoing(true).build();
     }
 

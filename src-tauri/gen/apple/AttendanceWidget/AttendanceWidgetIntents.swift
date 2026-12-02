@@ -22,19 +22,6 @@ struct ClockInIntent: AppIntent {
 }
 
 @available(iOS 17.0, *)
-struct ClockOutIntent: LiveActivityIntent {
-    static var title: LocalizedStringResource = "Clock out"
-    static var isDiscoverable = false
-
-    init() {}
-
-    func perform() async throws -> some IntentResult {
-        AttendanceClockPress.press(kind: "clock_out", location: nil)
-        return .result()
-    }
-}
-
-@available(iOS 17.0, *)
 struct HomeClockOutIntent: AppIntent {
     static var title: LocalizedStringResource = "Clock out"
     static var isDiscoverable = false
