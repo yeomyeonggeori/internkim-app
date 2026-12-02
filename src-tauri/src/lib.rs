@@ -1,5 +1,7 @@
 #[cfg(target_os = "macos")]
 mod macos_window_lifecycle;
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+mod web_view_recovery;
 #[cfg(desktop)]
 mod window_background;
 
@@ -30,6 +32,9 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_notifications::init())
         .plugin(tauri_plugin_foreground_notifications::init());
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    let builder =
+        builder.on_web_content_process_terminate(web_view_recovery::reload_after_its_process_ended);
     #[cfg(mobile)]
     let builder = builder
         .plugin(tauri_plugin_silent_push::init())
