@@ -35,7 +35,7 @@ final class AttendanceWidgetReader {
                 });
                 settings = fetched;
             }
-            TimeZone zone = settings.companyTimeZone();
+            TimeZone zone = TimeZone.getDefault();
 
             List<AttendanceRow> rows = AttendanceWidgetCache.rowsShown(
                 cache.rows,
@@ -55,7 +55,7 @@ final class AttendanceWidgetReader {
                 rows = listed;
             }
 
-            AttendanceToday today = AttendanceToday.of(rows, CompanyClock.day(now, zone), now);
+            AttendanceToday today = AttendanceToday.of(rows, now, zone);
             return new AttendanceWidgetEntry(now, today, settings.workLocations, zone, null, isStale);
         } catch (AttendanceAPI.Failure failure) {
             return AttendanceWidgetEntry.failed(now, failure.getMessage(), failure.getCause() instanceof IOException);
@@ -64,10 +64,10 @@ final class AttendanceWidgetReader {
 
     private static AttendanceWidgetEntry fromHeld(AttendanceWidgetCache cache, long now) {
         CompanySettings settings = cache.settings;
-        TimeZone zone = settings.companyTimeZone();
+        TimeZone zone = TimeZone.getDefault();
         List<AttendanceRow> rows = new ArrayList<>(cache.rows);
         if (cache.pending != null) rows.add(cache.pending);
-        AttendanceToday today = AttendanceToday.of(rows, CompanyClock.day(now, zone), now);
+        AttendanceToday today = AttendanceToday.of(rows, now, zone);
         return new AttendanceWidgetEntry(now, today, settings.workLocations, zone, null, false);
     }
 }

@@ -49,17 +49,16 @@ final class AttendanceTodayCasesTests: XCTestCase {
             XCTAssertEqual(CompanyClock.day(of: now, in: zone), day.today, day.name)
             XCTAssertEqual(CompanyClock.time(of: now, in: zone), day.currentTime, day.name)
 
-            let rows = day.rows.enumerated().map { index, row in
-                AttendanceRow(
-                    eventID: "event-\(index)",
-                    kind: row.kind,
-                    date: row.date,
-                    time: row.time,
-                    occurredAt: row.occurredAt,
-                    location: row.location
-                )
+            for row in day.rows {
+                let occurred = try XCTUnwrap(AttendanceToday.moment(row.occurredAt), day.name)
+                XCTAssertEqual(CompanyClock.day(of: occurred, in: zone), row.date, day.name)
+                XCTAssertEqual(CompanyClock.time(of: occurred, in: zone), row.time, day.name)
             }
-            let computed = AttendanceToday.of(rows: rows, today: day.today, now: now)
+
+            let rows = day.rows.enumerated().map { index, row in
+                AttendanceRow(eventID: "event-\(index)", kind: row.kind, occurredAt: row.occurredAt, location: row.location)
+            }
+            let computed = AttendanceToday.of(rows: rows, now: now, in: zone)
 
             XCTAssertEqual(computed.workedMinutes, day.expected.workedMinutes, day.name)
             XCTAssertEqual(computed.elapsedMinutes(at: now), day.expected.elapsedMinutes, day.name)

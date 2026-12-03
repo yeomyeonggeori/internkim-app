@@ -2,6 +2,7 @@ package app.intern.kim.attendance;
 
 import android.content.Context;
 import android.util.Log;
+import java.util.TimeZone;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -18,13 +19,14 @@ final class AttendanceWidgetCacheStore {
     private AttendanceWidgetCacheStore() {}
 
     static AttendanceWidgetCache held(Context context, String origin) {
+        String timeZone = TimeZone.getDefault().getID();
         String encoded = AttendanceWidgetStore.preferences(context).getString(cacheKey, null);
-        if (encoded == null) return new AttendanceWidgetCache(origin);
+        if (encoded == null) return new AttendanceWidgetCache(origin, timeZone);
         try {
-            return AttendanceWidgetCache.resolve(AttendanceJSON.cache(new JSONObject(encoded)), origin);
+            return AttendanceWidgetCache.resolve(AttendanceJSON.cache(new JSONObject(encoded)), origin, timeZone);
         } catch (JSONException unreadable) {
             Log.w(logTag, "the held attendance cache could not be read and is drawn as empty", unreadable);
-            return new AttendanceWidgetCache(origin);
+            return new AttendanceWidgetCache(origin, timeZone);
         }
     }
 

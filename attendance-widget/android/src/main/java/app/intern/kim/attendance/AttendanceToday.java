@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.TimeZone;
 
 final class AttendanceToday {
 
@@ -78,32 +79,32 @@ final class AttendanceToday {
         return bars;
     }
 
-    static AttendanceToday of(List<AttendanceRow> rows, String today, long now) {
+    static AttendanceToday of(List<AttendanceRow> rows, long now, TimeZone timeZone) {
+        String today = CompanyClock.day(now, timeZone);
         List<AttendanceRow> ordered = new ArrayList<>(rows);
         ordered.sort(Comparator.comparing(row -> row.occurredAt));
         List<Segment> segments = new ArrayList<>();
-        AttendanceRow open = null;
+        PlacedRow open = null;
 
         for (AttendanceRow row : ordered) {
+            PlacedRow placed = PlacedRow.of(row, timeZone);
+            if (placed == null) continue;
             if (AttendanceRow.clockIn.equals(row.kind)) {
-                if (open != null && !outlivedItsDay(open.occurredAt, row.occurredAt)) {
-                    addIfPresent(segments, closedSegment(today, open, row, null));
+                if (open != null && !outlivedItsDay(open.moment, placed.moment)) {
+                    addIfPresent(segments, closedSegment(today, open, placed, null));
                 }
-                open = row;
+                open = placed;
                 continue;
             }
             if (open == null) continue;
-            if (!outlivedItsDay(open.occurredAt, row.occurredAt)) {
-                addIfPresent(segments, closedSegment(today, open, row, row.time));
+            if (!outlivedItsDay(open.moment, placed.moment)) {
+                addIfPresent(segments, closedSegment(today, open, placed, placed.time));
             }
             open = null;
         }
 
-        if (open != null) {
-            Long startedAt = CompanyClock.moment(open.occurredAt);
-            if (startedAt != null && minutesBetween(startedAt, now) <= minutesPerDay) {
-                addIfPresent(segments, openSegment(today, open, startedAt));
-            }
+        if (open != null && minutesBetween(open.moment, now) <= minutesPerDay) {
+            addIfPresent(segments, openSegment(today, open));
         }
         return new AttendanceToday(segments);
     }
@@ -113,28 +114,23 @@ final class AttendanceToday {
     }
 
     @Nullable
-    private static Segment closedSegment(String day, AttendanceRow clockIn, AttendanceRow end, @Nullable String clockOutTime) {
-        Long startedAt = CompanyClock.moment(clockIn.occurredAt);
-        if (startedAt == null) return null;
-        if (day.compareTo(clockIn.date) < 0 || day.compareTo(end.date) > 0) return null;
-        String startTime = day.equals(clockIn.date) ? clockIn.time : "00:00";
-        String endTime = day.equals(end.date) ? end.time : "24:00";
+    private static Segment closedSegment(String day, PlacedRow clockIn, PlacedRow end, @Nullable String clockOutTime) {
+        if (day.compareTo(clockIn.day) < 0 || day.compareTo(end.day) > 0) return null;
+        String startTime = day.equals(clockIn.day) ? clockIn.time : "00:00";
+        String endTime = day.equals(end.day) ? end.time : "24:00";
         int worked = localMinutes(endTime) - localMinutes(startTime);
         if (worked <= 0) return null;
-        return new Segment(clockIn.location, startTime, endTime, worked, false, clockIn.time, startedAt, clockOutTime);
+        return new Segment(clockIn.row.location, startTime, endTime, worked, false, clockIn.time, clockIn.moment, clockOutTime);
     }
 
     @Nullable
-    private static Segment openSegment(String day, AttendanceRow clockIn, long startedAt) {
-        if (day.compareTo(clockIn.date) < 0) return null;
-        String startTime = day.equals(clockIn.date) ? clockIn.time : "00:00";
-        return new Segment(clockIn.location, startTime, null, 0, true, clockIn.time, startedAt, null);
+    private static Segment openSegment(String day, PlacedRow clockIn) {
+        if (day.compareTo(clockIn.day) < 0) return null;
+        String startTime = day.equals(clockIn.day) ? clockIn.time : "00:00";
+        return new Segment(clockIn.row.location, startTime, null, 0, true, clockIn.time, clockIn.moment, null);
     }
 
-    private static boolean outlivedItsDay(String startedAt, String endedAt) {
-        Long start = CompanyClock.moment(startedAt);
-        Long end = CompanyClock.moment(endedAt);
-        if (start == null || end == null) return false;
+    private static boolean outlivedItsDay(long start, long end) {
         return minutesBetween(start, end) > minutesPerDay;
     }
 
@@ -203,6 +199,27 @@ final class AttendanceToday {
             this.clockInTime = clockInTime;
             this.clockInAt = clockInAt;
             this.clockOutTime = clockOutTime;
+        }
+    }
+
+    private static final class PlacedRow {
+
+        final AttendanceRow row;
+        final long moment;
+        final String day;
+        final String time;
+
+        private PlacedRow(AttendanceRow row, long moment, TimeZone timeZone) {
+            this.row = row;
+            this.moment = moment;
+            this.day = CompanyClock.day(moment, timeZone);
+            this.time = CompanyClock.time(moment, timeZone);
+        }
+
+        @Nullable
+        static PlacedRow of(AttendanceRow row, TimeZone timeZone) {
+            Long moment = CompanyClock.moment(row.occurredAt);
+            return moment == null ? null : new PlacedRow(row, moment, timeZone);
         }
     }
 

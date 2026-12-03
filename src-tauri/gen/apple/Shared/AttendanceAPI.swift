@@ -3,8 +3,6 @@ import Foundation
 struct AttendanceRow: Codable {
     let eventID: String
     let kind: String
-    let date: String
-    let time: String
     let occurredAt: String
     let location: String?
 }
@@ -33,12 +31,7 @@ struct WorkLocation: Codable, Equatable {
 }
 
 struct CompanySettings: Codable {
-    let timeZone: String
     let workLocations: [WorkLocation]
-
-    var companyTimeZone: TimeZone {
-        TimeZone(identifier: timeZone) ?? .current
-    }
 }
 
 enum AttendanceAPIFailure: LocalizedError {

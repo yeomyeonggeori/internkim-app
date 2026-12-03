@@ -58,31 +58,31 @@ struct AttendanceToday: Equatable {
         }
     }
 
-    static func of(rows: [AttendanceRow], today: String, now: Date) -> AttendanceToday {
-        let ordered = rows.sorted { $0.occurredAt < $1.occurredAt }
+    static func of(rows: [AttendanceRow], now: Date, in timeZone: TimeZone) -> AttendanceToday {
+        let today = CompanyClock.day(of: now, in: timeZone)
+        let ordered = rows.sorted { $0.occurredAt < $1.occurredAt }.compactMap { PlacedRow($0, in: timeZone) }
         var segments: [AttendanceSegment] = []
-        var open: AttendanceRow?
+        var open: PlacedRow?
 
-        for row in ordered {
-            if row.kind == "clock_in" {
-                if let started = open, !outlivedItsDay(started.occurredAt, row.occurredAt),
-                   let segment = closedSegment(on: today, from: started, to: row, clockOutTime: nil) {
+        for placed in ordered {
+            if placed.row.kind == "clock_in" {
+                if let started = open, !outlivedItsDay(started.moment, placed.moment),
+                   let segment = closedSegment(on: today, from: started, to: placed, clockOutTime: nil) {
                     segments.append(segment)
                 }
-                open = row
+                open = placed
                 continue
             }
             guard let started = open else { continue }
-            if !outlivedItsDay(started.occurredAt, row.occurredAt),
-               let segment = closedSegment(on: today, from: started, to: row, clockOutTime: row.time) {
+            if !outlivedItsDay(started.moment, placed.moment),
+               let segment = closedSegment(on: today, from: started, to: placed, clockOutTime: placed.time) {
                 segments.append(segment)
             }
             open = nil
         }
 
-        if let started = open, let startedAt = moment(started.occurredAt),
-           minutesBetween(startedAt, now) <= minutesPerDay,
-           let segment = openSegment(on: today, from: started, startedAt: startedAt) {
+        if let started = open, minutesBetween(started.moment, now) <= minutesPerDay,
+           let segment = openSegment(on: today, from: started) {
             segments.append(segment)
         }
         return AttendanceToday(segments: segments)
@@ -90,46 +90,44 @@ struct AttendanceToday: Equatable {
 
     private static func closedSegment(
         on day: String,
-        from clockIn: AttendanceRow,
-        to end: AttendanceRow,
+        from clockIn: PlacedRow,
+        to end: PlacedRow,
         clockOutTime: String?
     ) -> AttendanceSegment? {
-        guard let startedAt = moment(clockIn.occurredAt) else { return nil }
-        if day < clockIn.date || day > end.date { return nil }
-        let startTime = day == clockIn.date ? clockIn.time : "00:00"
-        let endTime = day == end.date ? end.time : "24:00"
+        if day < clockIn.day || day > end.day { return nil }
+        let startTime = day == clockIn.day ? clockIn.time : "00:00"
+        let endTime = day == end.day ? end.time : "24:00"
         let worked = localMinutes(endTime) - localMinutes(startTime)
         guard worked > 0 else { return nil }
         return AttendanceSegment(
-            location: clockIn.location,
+            location: clockIn.row.location,
             startTime: startTime,
             endTime: endTime,
             workedMinutes: worked,
             isOpen: false,
             clockInTime: clockIn.time,
-            clockInAt: startedAt,
+            clockInAt: clockIn.moment,
             clockOutTime: clockOutTime
         )
     }
 
-    private static func openSegment(on day: String, from clockIn: AttendanceRow, startedAt: Date) -> AttendanceSegment? {
-        if day < clockIn.date { return nil }
-        let startTime = day == clockIn.date ? clockIn.time : "00:00"
+    private static func openSegment(on day: String, from clockIn: PlacedRow) -> AttendanceSegment? {
+        if day < clockIn.day { return nil }
+        let startTime = day == clockIn.day ? clockIn.time : "00:00"
         return AttendanceSegment(
-            location: clockIn.location,
+            location: clockIn.row.location,
             startTime: startTime,
             endTime: nil,
             workedMinutes: 0,
             isOpen: true,
             clockInTime: clockIn.time,
-            clockInAt: startedAt,
+            clockInAt: clockIn.moment,
             clockOutTime: nil
         )
     }
 
-    private static func outlivedItsDay(_ startedAt: String, _ endedAt: String) -> Bool {
-        guard let start = moment(startedAt), let end = moment(endedAt) else { return false }
-        return minutesBetween(start, end) > minutesPerDay
+    private static func outlivedItsDay(_ start: Date, _ end: Date) -> Bool {
+        minutesBetween(start, end) > minutesPerDay
     }
 
     private static func minutesBetween(_ start: Date, _ end: Date) -> Int {
@@ -165,6 +163,21 @@ struct AttendanceToday: Equatable {
         let plain = ISO8601DateFormatter()
         plain.formatOptions = [.withInternetDateTime]
         return plain.date(from: written)
+    }
+}
+
+private struct PlacedRow {
+    let row: AttendanceRow
+    let moment: Date
+    let day: String
+    let time: String
+
+    init?(_ row: AttendanceRow, in timeZone: TimeZone) {
+        guard let moment = AttendanceToday.moment(row.occurredAt) else { return nil }
+        self.row = row
+        self.moment = moment
+        day = CompanyClock.day(of: moment, in: timeZone)
+        time = CompanyClock.time(of: moment, in: timeZone)
     }
 }
 

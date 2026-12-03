@@ -14,6 +14,7 @@ struct AttendanceWidgetCache: Codable {
     var pending: AttendanceRow?
     var rowsListedAt: Date? = nil
     var tappedAt: Date? = nil
+    var timeZone: String? = nil
 
     private static let key = "widget.attendanceCache"
 
@@ -21,25 +22,28 @@ struct AttendanceWidgetCache: Codable {
         UserDefaults(suiteName: AttendanceWidgetStore.appGroup)
     }
 
-    static func empty(origin: String) -> AttendanceWidgetCache {
+    static func empty(origin: String, timeZone: String) -> AttendanceWidgetCache {
         AttendanceWidgetCache(
             origin: origin,
             settings: nil,
             settingsFetchedAt: nil,
             rows: [],
             rowsTrustedUntil: nil,
-            pending: nil
+            pending: nil,
+            timeZone: timeZone
         )
     }
 
-    static func resolve(decoded: AttendanceWidgetCache?, origin: String) -> AttendanceWidgetCache {
-        guard let decoded, decoded.origin == origin else { return empty(origin: origin) }
+    static func resolve(decoded: AttendanceWidgetCache?, origin: String, timeZone: String) -> AttendanceWidgetCache {
+        guard let decoded, decoded.origin == origin, decoded.timeZone == timeZone else {
+            return empty(origin: origin, timeZone: timeZone)
+        }
         return decoded
     }
 
     static func held(origin: String, in store: UserDefaults? = sharedStore) -> AttendanceWidgetCache {
         let decoded = store?.data(forKey: key).flatMap { try? JSONDecoder().decode(AttendanceWidgetCache.self, from: $0) }
-        return resolve(decoded: decoded, origin: origin)
+        return resolve(decoded: decoded, origin: origin, timeZone: TimeZone.current.identifier)
     }
 
     static func amend(
@@ -108,24 +112,20 @@ struct AttendanceWidgetCache: Codable {
         rows.filter { $0.eventID != row.eventID } + [row]
     }
 
-    static func optimisticRow(kind: String, location: String?, now: Date, timeZone: TimeZone) -> AttendanceRow {
+    static func optimisticRow(kind: String, location: String?, now: Date) -> AttendanceRow {
         AttendanceRow(
             eventID: "pending",
             kind: kind,
-            date: CompanyClock.day(of: now, in: timeZone),
-            time: CompanyClock.time(of: now, in: timeZone),
             occurredAt: isoString(of: now),
             location: kind == "clock_in" ? location : nil
         )
     }
 
-    static func row(from event: AttendanceEvent, timeZone: TimeZone) -> AttendanceRow? {
-        guard let occurredMoment = AttendanceToday.moment(event.occurredAt) else { return nil }
+    static func row(from event: AttendanceEvent) -> AttendanceRow? {
+        guard AttendanceToday.moment(event.occurredAt) != nil else { return nil }
         return AttendanceRow(
             eventID: event.id,
             kind: event.kind,
-            date: CompanyClock.day(of: occurredMoment, in: timeZone),
-            time: CompanyClock.time(of: occurredMoment, in: timeZone),
             occurredAt: event.occurredAt,
             location: event.location
         )
