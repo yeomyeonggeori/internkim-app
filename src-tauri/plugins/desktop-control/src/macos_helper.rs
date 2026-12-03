@@ -1,16 +1,19 @@
 use std::{
-    fs,
-    io::{self, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    fs::{self, File},
+    io,
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
 pub const NAME: &str = "agent-desktop-macos-helper";
 
 pub fn place(bundled: &Path, directory: &Path) -> io::Result<PathBuf> {
     let placed = directory.join(NAME);
-    let wanted = fs::read(bundled)?;
-    if fs::read(&placed).is_ok_and(|held| held == wanted) {
+    let bundled_meta = fs::metadata(bundled)?;
+    let bundled_len = bundled_meta.len();
+    let bundled_mtime = bundled_meta.modified().ok();
+    if is_up_to_date(&placed, bundled_len, bundled_mtime) {
         return Ok(placed);
     }
     fs::DirBuilder::new()
@@ -19,14 +22,33 @@ pub fn place(bundled: &Path, directory: &Path) -> io::Result<PathBuf> {
         .create(directory)?;
     let staged = directory.join(format!(".{NAME}.{}", std::process::id()));
     remove_if_present(&staged)?;
-    fs::OpenOptions::new()
+    let mut source = File::open(bundled)?;
+    let mut target = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o755)
-        .open(&staged)?
-        .write_all(&wanted)?;
+        .open(&staged)?;
+    io::copy(&mut source, &mut target)?;
+    if let Some(mtime) = bundled_mtime {
+        let _ = target.set_modified(mtime);
+    }
+    drop(target);
     fs::rename(&staged, &placed)?;
     Ok(placed)
+}
+
+fn is_up_to_date(placed: &Path, bundled_len: u64, bundled_mtime: Option<SystemTime>) -> bool {
+    let Some(bundled_mtime) = bundled_mtime else {
+        return false;
+    };
+    let Ok(meta) = fs::symlink_metadata(placed) else {
+        return false;
+    };
+    meta.file_type().is_file()
+        && meta.nlink() == 1
+        && (meta.permissions().mode() & 0o777) == 0o755
+        && meta.len() == bundled_len
+        && meta.modified().ok() == Some(bundled_mtime)
 }
 
 fn remove_if_present(path: &Path) -> io::Result<()> {
