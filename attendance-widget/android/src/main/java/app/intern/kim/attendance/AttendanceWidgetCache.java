@@ -3,7 +3,6 @@ package app.intern.kim.attendance;
 import androidx.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.TimeZone;
 
 final class AttendanceWidgetCache {
 
@@ -13,6 +12,9 @@ final class AttendanceWidgetCache {
     static final long rowsHeldForTicks = 30 * 60 * 1000L;
 
     final String origin;
+
+    @Nullable
+    final String timeZone;
 
     @Nullable
     CompanySettings settings;
@@ -34,13 +36,16 @@ final class AttendanceWidgetCache {
     @Nullable
     Long tappedAt;
 
-    AttendanceWidgetCache(String origin) {
+    AttendanceWidgetCache(String origin, @Nullable String timeZone) {
         this.origin = origin;
+        this.timeZone = timeZone;
         this.rows = new ArrayList<>();
     }
 
-    static AttendanceWidgetCache resolve(@Nullable AttendanceWidgetCache decoded, String origin) {
-        if (decoded == null || !decoded.origin.equals(origin)) return new AttendanceWidgetCache(origin);
+    static AttendanceWidgetCache resolve(@Nullable AttendanceWidgetCache decoded, String origin, String timeZone) {
+        if (decoded == null || !decoded.origin.equals(origin) || !timeZone.equals(decoded.timeZone)) {
+            return new AttendanceWidgetCache(origin, timeZone);
+        }
         return decoded;
     }
 
@@ -108,26 +113,21 @@ final class AttendanceWidgetCache {
         return appended;
     }
 
-    static AttendanceRow optimisticRow(String kind, @Nullable String location, long now, TimeZone timeZone) {
+    static AttendanceRow optimisticRow(String kind, @Nullable String location, long now) {
         return new AttendanceRow(
             AttendanceRow.pendingID,
             kind,
-            CompanyClock.day(now, timeZone),
-            CompanyClock.time(now, timeZone),
             CompanyClock.internetString(now),
             AttendanceRow.clockIn.equals(kind) ? location : null
         );
     }
 
     @Nullable
-    static AttendanceRow row(AttendanceWrite.Event event, TimeZone timeZone) {
-        Long occurred = CompanyClock.moment(event.occurredAt);
-        if (occurred == null) return null;
+    static AttendanceRow row(AttendanceWrite.Event event) {
+        if (CompanyClock.moment(event.occurredAt) == null) return null;
         return new AttendanceRow(
             event.id,
             event.kind,
-            CompanyClock.day(occurred, timeZone),
-            CompanyClock.time(occurred, timeZone),
             event.occurredAt,
             event.location
         );

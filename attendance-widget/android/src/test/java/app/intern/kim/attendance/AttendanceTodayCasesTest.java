@@ -36,7 +36,15 @@ public class AttendanceTodayCasesTest {
             assertEquals(name, day.getString("today"), CompanyClock.day(now, zone));
             assertEquals(name, day.getString("currentTime"), CompanyClock.time(now, zone));
 
-            AttendanceToday computed = AttendanceToday.of(rowsOf(day.getJSONArray("rows")), day.getString("today"), now);
+            JSONArray listed = day.getJSONArray("rows");
+            for (int row = 0; row < listed.length(); row++) {
+                Long occurred = CompanyClock.moment(listed.getJSONObject(row).getString("occurredAt"));
+                assertNotNull(name, occurred);
+                assertEquals(name, listed.getJSONObject(row).getString("date"), CompanyClock.day(occurred, zone));
+                assertEquals(name, listed.getJSONObject(row).getString("time"), CompanyClock.time(occurred, zone));
+            }
+
+            AttendanceToday computed = AttendanceToday.of(rowsOf(listed), now, zone);
             JSONObject expected = day.getJSONObject("expected");
 
             assertEquals(name, expected.getInt("workedMinutes"), computed.workedMinutes());
@@ -65,8 +73,6 @@ public class AttendanceTodayCasesTest {
                 new AttendanceRow(
                     "event-" + index,
                     row.getString("kind"),
-                    row.getString("date"),
-                    row.getString("time"),
                     row.getString("occurredAt"),
                     optional(row, "location")
                 )

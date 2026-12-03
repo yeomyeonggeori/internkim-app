@@ -15,8 +15,6 @@ final class AttendanceJSON {
         return new AttendanceRow(
             object.getString("eventID"),
             object.getString("kind"),
-            object.getString("date"),
-            object.getString("time"),
             object.getString("occurredAt"),
             optionalString(object, "location")
         );
@@ -26,8 +24,6 @@ final class AttendanceJSON {
         return new JSONObject()
             .put("eventID", row.eventID)
             .put("kind", row.kind)
-            .put("date", row.date)
-            .put("time", row.time)
             .put("occurredAt", row.occurredAt)
             .put("location", row.location == null ? JSONObject.NULL : row.location);
     }
@@ -51,7 +47,7 @@ final class AttendanceJSON {
             JSONObject location = listed.getJSONObject(index);
             locations.add(new WorkLocation(location.getString("name"), optionalString(location, "color")));
         }
-        return new CompanySettings(object.getString("timeZone"), locations);
+        return new CompanySettings(locations);
     }
 
     static JSONObject of(CompanySettings settings) throws JSONException {
@@ -63,7 +59,7 @@ final class AttendanceJSON {
                     .put("color", location.color == null ? JSONObject.NULL : location.color)
             );
         }
-        return new JSONObject().put("timeZone", settings.timeZone).put("workLocations", locations);
+        return new JSONObject().put("workLocations", locations);
     }
 
     static AttendanceWrite write(JSONObject object) throws JSONException {
@@ -83,7 +79,7 @@ final class AttendanceJSON {
     }
 
     static AttendanceWidgetCache cache(JSONObject object) throws JSONException {
-        AttendanceWidgetCache cache = new AttendanceWidgetCache(object.getString("origin"));
+        AttendanceWidgetCache cache = new AttendanceWidgetCache(object.getString("origin"), optionalString(object, "timeZone"));
         JSONObject settings = object.optJSONObject("settings");
         cache.settings = settings == null ? null : settings(settings);
         cache.settingsFetchedAt = optionalMoment(object, "settingsFetchedAt");
@@ -104,6 +100,7 @@ final class AttendanceJSON {
         object.putOpt("rowsTrustedUntil", cache.rowsTrustedUntil);
         object.putOpt("rowsListedAt", cache.rowsListedAt);
         object.putOpt("tappedAt", cache.tappedAt);
+        object.putOpt("timeZone", cache.timeZone);
         return object;
     }
 

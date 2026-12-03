@@ -12,20 +12,17 @@ enum AttendanceClockPress {
         }
 
         let origin = api.credential.origin
-        let zone = AttendanceWidgetCache.held(origin: origin).settings?.companyTimeZone
         let tapped = Date()
-        let optimistic = zone.map { AttendanceWidgetCache.optimisticRow(kind: kind, location: location, now: tapped, timeZone: $0) }
+        let optimistic = AttendanceWidgetCache.optimisticRow(kind: kind, location: location, now: tapped)
 
-        if let optimistic {
-            AttendanceWidgetCache.amend(origin: origin) {
-                $0.pending = optimistic
-                $0.tappedAt = tapped
-                $0.rowsTrustedUntil = tapped.addingTimeInterval(AttendanceWidgetCache.rowsTrustedFor)
-            }
+        AttendanceWidgetCache.amend(origin: origin) {
+            $0.pending = optimistic
+            $0.tappedAt = tapped
+            $0.rowsTrustedUntil = tapped.addingTimeInterval(AttendanceWidgetCache.rowsTrustedFor)
         }
 
         let saving = Task {
-            await save(api: api, kind: kind, location: location, zone: zone, pressed: optimistic)
+            await save(api: api, kind: kind, location: location, pressed: optimistic)
         }
         ProcessInfo.processInfo.performExpiringActivity(withReason: "Saving an attendance clock press") { expired in
             guard !expired else { return }
@@ -38,13 +35,13 @@ enum AttendanceClockPress {
         }
     }
 
-    private static func save(api: AttendanceAPI, kind: String, location: String?, zone: TimeZone?, pressed: AttendanceRow?) async {
+    private static func save(api: AttendanceAPI, kind: String, location: String?, pressed: AttendanceRow?) async {
         let origin = api.credential.origin
         var closeCards = false
         var drawnPressWasWrong = true
         do {
             let written = try await api.clock(kind: kind, location: location)
-            let added = zone.flatMap { zone in written.event.flatMap { AttendanceWidgetCache.row(from: $0, timeZone: zone) } }
+            let added = written.event.flatMap { AttendanceWidgetCache.row(from: $0) }
             AttendanceWidgetCache.amend(origin: origin) {
                 $0.settle(pressed: pressed, written: written, added: added, now: Date())
             }

@@ -115,7 +115,7 @@ struct AttendanceProvider: AppIntentTimelineProvider {
                 }
                 settings = fetched
             }
-            let zone = settings.companyTimeZone
+            let zone = TimeZone.current
 
             let rows: [AttendanceRow]
             if !AttendanceWidgetStore.serverChanged(since: cache.tappedAt), let shown = AttendanceWidgetCache.rowsShown(
@@ -136,7 +136,7 @@ struct AttendanceProvider: AppIntentTimelineProvider {
                 rows = listed
             }
 
-            let today = AttendanceToday.of(rows: rows, today: CompanyClock.day(of: now, in: zone), now: now)
+            let today = AttendanceToday.of(rows: rows, now: now, in: zone)
             let entry = AttendanceEntry(
                 date: now,
                 today: today,
