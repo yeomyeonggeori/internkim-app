@@ -10,7 +10,7 @@ use serde::Serialize;
 use sidecar::{Answer, Sidecar};
 use std::{
     path::PathBuf,
-    sync::{Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 use tauri::{
@@ -25,13 +25,15 @@ const PERMISSIONS_LIMIT: Duration = Duration::from_secs(15);
 struct DesktopControl {
     consent: Mutex<Consent>,
     turn: tokio::sync::Mutex<()>,
-    macos_helper: Option<PathBuf>,
+    macos_helper: Arc<tokio::sync::OnceCell<Option<PathBuf>>>,
+    local_data_dir: Option<PathBuf>,
 }
 
 impl DesktopControl {
-    fn sidecar(&self) -> Sidecar<'_> {
+    async fn sidecar(&self) -> Sidecar<'_> {
+        let helper = resolve_macos_helper(&self.macos_helper, self.local_data_dir.clone()).await;
         Sidecar {
-            macos_helper: self.macos_helper.as_deref(),
+            macos_helper: helper.as_deref(),
         }
     }
 
@@ -143,6 +145,7 @@ async fn run_if_allowed(
     }
     control
         .sidecar()
+        .await
         .run(program, &arguments, text, limit)
         .await
 }
@@ -230,10 +233,21 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         ])
         .setup(|app, _api| {
             let consent = consent::read(app);
+            let local_data_dir = app.path().app_local_data_dir().ok();
+            let macos_helper = Arc::new(tokio::sync::OnceCell::new());
+            #[cfg(target_os = "macos")]
+            {
+                let cell = Arc::clone(&macos_helper);
+                let data_dir = local_data_dir.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = resolve_macos_helper(&cell, data_dir).await;
+                });
+            }
             app.manage(DesktopControl {
                 consent: Mutex::new(consent),
                 turn: tokio::sync::Mutex::new(()),
-                macos_helper: macos_helper_of(app),
+                macos_helper,
+                local_data_dir,
             });
             show_tray(app, consent);
             Ok(())
@@ -241,15 +255,33 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         .build()
 }
 
+async fn resolve_macos_helper(
+    cell: &tokio::sync::OnceCell<Option<PathBuf>>,
+    local_data_dir: Option<PathBuf>,
+) -> &Option<PathBuf> {
+    cell.get_or_init(|| async move {
+        #[cfg(target_os = "macos")]
+        {
+            tauri::async_runtime::spawn_blocking(move || macos_helper_of(local_data_dir))
+                .await
+                .unwrap_or_default()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = local_data_dir;
+            None
+        }
+    })
+    .await
+}
+
 #[cfg(target_os = "macos")]
-fn macos_helper_of<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+fn macos_helper_of(local_data_dir: Option<PathBuf>) -> Option<PathBuf> {
     let bundled = sidecar::application_directory()
         .ok()?
         .join(macos_helper::NAME);
-    let placed = app
-        .path()
-        .app_local_data_dir()
-        .map_err(std::io::Error::other)
+    let placed = local_data_dir
+        .ok_or_else(|| std::io::Error::other("app local data directory is unavailable"))
         .and_then(|directory| macos_helper::place(&bundled, &directory.join("agent-desktop")));
     match placed {
         Ok(helper) => Some(helper),
@@ -258,9 +290,4 @@ fn macos_helper_of<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
             Some(bundled)
         }
     }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn macos_helper_of<R: Runtime>(_app: &AppHandle<R>) -> Option<PathBuf> {
-    None
 }

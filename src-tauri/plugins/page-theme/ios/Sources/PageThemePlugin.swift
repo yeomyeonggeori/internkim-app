@@ -8,10 +8,33 @@ class PageTheme: Decodable {
 }
 
 class PageThemePlugin: Plugin {
+    private static let lightBackground = UIColor(red: 1, green: 1, blue: 1, alpha: 1)
+    private static let darkBackground = UIColor(
+        red: CGFloat(0x09) / 255,
+        green: CGFloat(0x09) / 255,
+        blue: CGFloat(0x0B) / 255,
+        alpha: 1
+    )
+
     private weak var webview: WKWebView?
 
     @objc public override func load(webview: WKWebView) {
         self.webview = webview
+        let paintInitialBackground = {
+            let style = webview.traitCollection.userInterfaceStyle != .unspecified
+                ? webview.traitCollection.userInterfaceStyle
+                : UITraitCollection.current.userInterfaceStyle
+            let color = style == .dark ? Self.darkBackground : Self.lightBackground
+            webview.isOpaque = false
+            webview.backgroundColor = color
+            webview.scrollView.backgroundColor = color
+            webview.window?.backgroundColor = color
+        }
+        if Thread.isMainThread {
+            paintInitialBackground()
+        } else {
+            DispatchQueue.main.async(execute: paintInitialBackground)
+        }
     }
 
     @objc public func apply(_ invoke: Invoke) throws {
@@ -24,6 +47,7 @@ class PageThemePlugin: Plugin {
             self.webview?.backgroundColor = color
             self.webview?.scrollView.backgroundColor = color
             self.webview?.window?.backgroundColor = color
+            self.webview?.isOpaque = true
             self.webview?.window?.overrideUserInterfaceStyle = theme.isDark ? .dark : .light
             invoke.resolve()
         }

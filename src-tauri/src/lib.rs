@@ -1,5 +1,6 @@
 #[cfg(target_os = "macos")]
 mod macos_window_lifecycle;
+mod startup_url;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 mod web_view_recovery;
 #[cfg(desktop)]
@@ -9,7 +10,15 @@ mod window_background;
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_os::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            startup_url::create_main_window(app)?;
+            #[cfg(desktop)]
+            window_background::paint_every_window(app)?;
+            Ok(())
+        })
+        .on_page_load(startup_url::record_on_page_load)
+        .on_window_event(startup_url::sync_on_window_event);
     #[cfg(mobile)]
     let builder = builder
         .plugin(tauri_plugin_attendance_widget::init())
@@ -21,7 +30,6 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_desktop_control::init())
         .plugin(tauri_plugin_file_save::init())
-        .setup(window_background::paint_every_window)
         .on_window_event(window_background::repaint_on_appearance_change);
     #[cfg(target_os = "macos")]
     let builder = builder
@@ -48,6 +56,7 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("the internkim app could not start");
     app.run(|app_handle, event| {
+        startup_url::sync_on_run_event(app_handle, &event);
         #[cfg(target_os = "macos")]
         macos_window_lifecycle::show_main_window_on_reopen(app_handle, event);
         #[cfg(not(target_os = "macos"))]

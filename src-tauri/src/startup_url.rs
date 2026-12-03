@@ -1,0 +1,310 @@
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+use tauri::{
+    webview::PageLoadEvent, App, AppHandle, Manager, RunEvent, Runtime, Url, Webview, WebviewUrl,
+    WebviewWindowBuilder, Window, WindowEvent,
+};
+
+const MAIN_WINDOW_LABEL: &str = "main";
+const APP_HOST: &str = "intern.kim";
+const DEFAULT_ENTRY_URL: &str = "https://intern.kim/attendance/";
+const LAST_COMPANY_FILE: &str = "last-company-slug";
+
+// Kept in step with web/src/lib/company-path.ts (`reservedFirstSegments`).
+const RESERVED_FIRST_SEGMENTS: &[&str] = &[
+    "admin",
+    "api",
+    "assistant",
+    "attendance",
+    "auth",
+    "calendar",
+    "crm",
+    "data-room",
+    "design",
+    "files",
+    "flow",
+    "handoff",
+    "task",
+    "mail",
+    "manifest-apple.webmanifest",
+    "memory",
+    "messenger",
+    "oauth",
+    "organization",
+    "room",
+    "runs",
+    "settings",
+    "share",
+    "start",
+];
+
+#[derive(Debug, PartialEq, Eq)]
+enum UrlAction {
+    Remember(String),
+    Forget,
+    Ignore,
+}
+
+pub struct LastCompanyMemory {
+    saved: Mutex<Option<String>>,
+}
+
+impl LastCompanyMemory {
+    pub fn new(initial: Option<String>) -> Self {
+        Self {
+            saved: Mutex::new(initial),
+        }
+    }
+}
+
+pub fn create_main_window<R: Runtime>(app: &mut App<R>) -> Result<(), Box<dyn std::error::Error>> {
+    let mut window_config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == MAIN_WINDOW_LABEL)
+        .cloned()
+        .ok_or("tauri.conf.json has no main window")?;
+    let initial_slug = storage_path(app.handle()).and_then(|path| read_saved_slug(&path));
+    if let Some(url) = resolve_startup_url(&window_config.url, initial_slug.as_deref()) {
+        window_config.url = WebviewUrl::External(url);
+    }
+    app.manage(LastCompanyMemory::new(initial_slug));
+    WebviewWindowBuilder::from_config(app.handle(), &window_config)?.build()?;
+    Ok(())
+}
+
+pub fn record_on_page_load<R: Runtime>(
+    webview: &Webview<R>,
+    payload: &tauri::webview::PageLoadPayload<'_>,
+) {
+    if webview.label() != MAIN_WINDOW_LABEL || payload.event() != PageLoadEvent::Finished {
+        return;
+    }
+    // During an initial load of /attendance/ the SPA may immediately redirect to /<slug>/attendance/,
+    // so only forget on explicit auth/onboarding pages here; unprefixed /attendance/ is handled when
+    // the window loses focus or closes.
+    match classify_url(payload.url(), false) {
+        UrlAction::Remember(slug) => persist_slug(webview.app_handle(), Some(slug)),
+        UrlAction::Forget => persist_slug(webview.app_handle(), None),
+        UrlAction::Ignore => {}
+    }
+}
+
+pub fn sync_on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
+    if window.label() != MAIN_WINDOW_LABEL {
+        return;
+    }
+    if !matches!(
+        event,
+        WindowEvent::Focused(false) | WindowEvent::CloseRequested { .. }
+    ) {
+        return;
+    }
+    sync_current_url(window.app_handle());
+}
+
+pub fn sync_on_run_event<R: Runtime>(app: &AppHandle<R>, event: &RunEvent) {
+    if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
+        sync_current_url(app);
+    }
+}
+
+fn sync_current_url<R: Runtime>(app: &AppHandle<R>) {
+    let Some(webview) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
+        return;
+    };
+    let Ok(url) = webview.url() else {
+        return;
+    };
+    match classify_url(&url, true) {
+        UrlAction::Remember(slug) => persist_slug(app, Some(slug)),
+        UrlAction::Forget => persist_slug(app, None),
+        UrlAction::Ignore => {}
+    }
+}
+
+fn persist_slug<R: Runtime>(app: &AppHandle<R>, next: Option<String>) {
+    let Some(memory) = app.try_state::<LastCompanyMemory>() else {
+        return;
+    };
+    let mut guard = memory
+        .saved
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if *guard == next {
+        return;
+    }
+    let Some(path) = storage_path(app) else {
+        return;
+    };
+    let result = match next.as_deref() {
+        Some(slug) => write_saved_slug(&path, slug),
+        None => remove_saved_slug(&path),
+    };
+    if result.is_ok() {
+        *guard = next;
+    }
+}
+
+fn storage_path<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+    app.path()
+        .app_local_data_dir()
+        .ok()
+        .map(|directory| directory.join(LAST_COMPANY_FILE))
+}
+
+fn resolve_startup_url(configured: &WebviewUrl, saved_slug: Option<&str>) -> Option<Url> {
+    let WebviewUrl::External(url) = configured else {
+        return None;
+    };
+    if url.as_str() != DEFAULT_ENTRY_URL {
+        return None;
+    }
+    let slug = saved_slug.filter(|candidate| is_company_slug(candidate))?;
+    Url::parse(&format!("https://{APP_HOST}/{slug}/attendance/")).ok()
+}
+
+fn classify_url(url: &Url, forget_unprefixed_home: bool) -> UrlAction {
+    if url.scheme() != "https" || url.host_str() != Some(APP_HOST) || url.port().is_some() {
+        return UrlAction::Ignore;
+    }
+    let first = url.path().trim_start_matches('/').split('/').next().unwrap_or("");
+    if is_company_slug(first) {
+        return UrlAction::Remember(first.to_string());
+    }
+    if first == "auth" || first == "start" {
+        return UrlAction::Forget;
+    }
+    if forget_unprefixed_home && (first.is_empty() || first == "attendance") {
+        return UrlAction::Forget;
+    }
+    UrlAction::Ignore
+}
+
+fn is_company_slug(candidate: &str) -> bool {
+    let bytes = candidate.as_bytes();
+    if bytes.len() < 3 || bytes.len() > 40 {
+        return false;
+    }
+    let is_alnum = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit();
+    if !is_alnum(bytes[0]) || !is_alnum(bytes[bytes.len() - 1]) {
+        return false;
+    }
+    if !bytes.iter().all(|&byte| is_alnum(byte) || byte == b'-') {
+        return false;
+    }
+    !RESERVED_FIRST_SEGMENTS.contains(&candidate)
+}
+
+fn read_saved_slug(path: &Path) -> Option<String> {
+    let raw = fs::read_to_string(path).ok()?;
+    let slug = raw.trim();
+    is_company_slug(slug).then(|| slug.to_string())
+}
+
+fn write_saved_slug(path: &Path, slug: &str) -> io::Result<()> {
+    if !is_company_slug(slug) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid company slug",
+        ));
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, slug)
+}
+
+fn remove_saved_slug(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_company_attendance_url_only_for_valid_slugs() {
+        let default = WebviewUrl::External(Url::parse(DEFAULT_ENTRY_URL).unwrap());
+        assert_eq!(
+            resolve_startup_url(&default, Some("acme-corp"))
+                .unwrap()
+                .as_str(),
+            "https://intern.kim/acme-corp/attendance/"
+        );
+        assert!(resolve_startup_url(&default, None).is_none());
+        assert!(resolve_startup_url(&default, Some("attendance")).is_none());
+        assert!(resolve_startup_url(&default, Some("auth")).is_none());
+        assert!(resolve_startup_url(&default, Some("../evil")).is_none());
+        assert!(resolve_startup_url(&default, Some("ab")).is_none());
+        assert!(resolve_startup_url(&default, Some("Acme")).is_none());
+    }
+
+    #[test]
+    fn leaves_non_default_configured_urls_alone() {
+        let custom = WebviewUrl::External(Url::parse("https://intern.kim/auth/claim").unwrap());
+        assert!(resolve_startup_url(&custom, Some("acme-corp")).is_none());
+        let local = WebviewUrl::App("index.html".into());
+        assert!(resolve_startup_url(&local, Some("acme-corp")).is_none());
+    }
+
+    #[test]
+    fn classifies_intern_kim_and_external_urls_safely() {
+        let company = Url::parse("https://intern.kim/acme/messenger?channel=1").unwrap();
+        assert_eq!(
+            classify_url(&company, false),
+            UrlAction::Remember("acme".to_string())
+        );
+
+        let home = Url::parse("https://intern.kim/attendance/").unwrap();
+        assert_eq!(classify_url(&home, false), UrlAction::Ignore);
+        assert_eq!(classify_url(&home, true), UrlAction::Forget);
+
+        let auth = Url::parse("https://intern.kim/auth/claim").unwrap();
+        assert_eq!(classify_url(&auth, false), UrlAction::Forget);
+
+        let auth_root = Url::parse("https://intern.kim/auth").unwrap();
+        assert_eq!(classify_url(&auth_root, false), UrlAction::Forget);
+
+        let start = Url::parse("https://intern.kim/start?returnTo=%2Fattendance%2F").unwrap();
+        assert_eq!(classify_url(&start, false), UrlAction::Forget);
+
+        let redirected = Url::parse("https://intern.kim/other-company/attendance/").unwrap();
+        assert_eq!(
+            classify_url(&redirected, false),
+            UrlAction::Remember("other-company".to_string())
+        );
+
+        let external = Url::parse("https://accounts.google.com/acme/attendance/").unwrap();
+        assert_eq!(classify_url(&external, true), UrlAction::Ignore);
+
+        let insecure = Url::parse("http://intern.kim/acme/attendance/").unwrap();
+        assert_eq!(classify_url(&insecure, true), UrlAction::Ignore);
+    }
+
+    #[test]
+    fn persists_and_clears_slug_on_disk() {
+        let dir = std::env::temp_dir().join(format!("internkim-startup-url-{}", std::process::id()));
+        let path = dir.join(LAST_COMPANY_FILE);
+        let _ = fs::remove_dir_all(&dir);
+
+        assert_eq!(read_saved_slug(&path), None);
+        write_saved_slug(&path, "acme-team").unwrap();
+        assert_eq!(read_saved_slug(&path).as_deref(), Some("acme-team"));
+
+        fs::write(&path, "https://evil.example/").unwrap();
+        assert_eq!(read_saved_slug(&path), None);
+
+        remove_saved_slug(&path).unwrap();
+        assert_eq!(read_saved_slug(&path), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
