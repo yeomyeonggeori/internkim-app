@@ -57,6 +57,7 @@
 		DEB048B45283502F6D070870 /* AttendanceWidgetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E05D905ADA03C94AA2AA0BCA /* AttendanceWidgetStore.swift */; };
 		E7581FD51064028604D8DC77 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5F2C6C4A81EDAA6EEE78B65D /* WidgetKit.framework */; };
 		E7BB04A50EAD94764E5298E3 /* AttendanceLocationPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A64F756C3EC2BBDB350500A /* AttendanceLocationPicker.swift */; };
+		E9B30043BEA50F8E0040F076 /* internkim.app.icon in Resources */ = {isa = PBXBuildFile; fileRef = A576652A59FEA7059F8B3FBA /* internkim.app.icon */; };
 		EFBC01DA578C13C0FEE20ADC /* AttendanceActivityTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3132B60940F346662222D90 /* AttendanceActivityTokens.swift */; };
 		FCD3666AA632C8425D1959F8 /* NotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 1E325EE50A373F150EBC7D45 /* NotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -127,13 +128,16 @@
 		8E99BC8CB140A74D40622C69 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
 		92BA6FB759AAA6874AF9F67A /* AttendanceLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceLiveActivity.swift; sourceTree = "<group>"; };
 		9A33CF657BD172E91FB9F83F /* AttendanceWidgetIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceWidgetIntents.swift; sourceTree = "<group>"; };
+		A576652A59FEA7059F8B3FBA /* internkim.app.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = internkim.app.icon; sourceTree = "<group>"; };
 		AE1BE971F44960095D933BA1 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
 		B15C35A169EFBB342C1E61C3 /* internkim-tauri_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "internkim-tauri_iOS.entitlements"; sourceTree = "<group>"; };
 		B36E8F0B233963C71A861996 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+		B563F6866F2EC15CE10D7B23 /* web_view_recovery.rs */ = {isa = PBXFileReference; path = web_view_recovery.rs; sourceTree = "<group>"; };
 		B7EC58ACD058C7CE44462FE0 /* internkim-tauri_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "internkim-tauri_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		B9306B9FF08D516686260B52 /* AttendanceDefaultWorkplace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceDefaultWorkplace.swift; sourceTree = "<group>"; };
 		C3132B60940F346662222D90 /* AttendanceActivityTokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceActivityTokens.swift; sourceTree = "<group>"; };
 		C939B554282A207B553AD0CE /* AttendanceActivityStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceActivityStateTests.swift; sourceTree = "<group>"; };
+		CB47E60DE3F39A2636A5E879 /* macos_window_lifecycle.rs */ = {isa = PBXFileReference; path = macos_window_lifecycle.rs; sourceTree = "<group>"; };
 		CB4FE126647C061D32EA997C /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
 		D42B44F0777E2E17AB6A8B91 /* AttendanceWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceWidgetBundle.swift; sourceTree = "<group>"; };
 		D481BF43F95B7003D364D049 /* AttendanceToday.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceToday.swift; sourceTree = "<group>"; };
@@ -146,6 +150,7 @@
 		E7FD9A3D7271F2750A23D987 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
 		ED838B20913A4CD916A7810B /* AttendanceWidgetProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceWidgetProvider.swift; sourceTree = "<group>"; };
 		F3FAB7BA1EB6ABDD497C3A80 /* AttendanceDefaultWorkplaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceDefaultWorkplaceTests.swift; sourceTree = "<group>"; };
+		FFE0B325E112705E29A3A3EF /* startup_url.rs */ = {isa = PBXFileReference; path = startup_url.rs; sourceTree = "<group>"; };
 		FFE1EC2A0BFCB4CCBECCFD94 /* AttendanceRefusal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceRefusal.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -263,6 +268,7 @@
 			children = (
 				AE1BE971F44960095D933BA1 /* assets */,
 				63834ADC8C560B1674187FF3 /* Assets.xcassets */,
+				A576652A59FEA7059F8B3FBA /* internkim.app.icon */,
 				680756E17A3BE4A1B5F7F28F /* LaunchScreen.storyboard */,
 				A4026F21C368532E3319005B /* AttendanceWidget */,
 				CCE4DE240A35493944CD496D /* AttendanceWidgetTests */,
@@ -309,7 +315,10 @@
 			isa = PBXGroup;
 			children = (
 				02583448A6F103D7B5716F67 /* lib.rs */,
+				CB47E60DE3F39A2636A5E879 /* macos_window_lifecycle.rs */,
 				3FED046D15F40BA7DFB7903F /* main.rs */,
+				FFE0B325E112705E29A3A3EF /* startup_url.rs */,
+				B563F6866F2EC15CE10D7B23 /* web_view_recovery.rs */,
 				6305EAF61AAA282E0E363E65 /* window_background.rs */,
 			);
 			name = src;
@@ -495,6 +504,7 @@
 				38EB3E02C5638EB2F894A358 /* InfoPlist.xcstrings in Resources */,
 				87CBAEFE935690D0C38821A8 /* LaunchScreen.storyboard in Resources */,
 				7E4032AA876343F525818F73 /* assets in Resources */,
+				E9B30043BEA50F8E0040F076 /* internkim.app.icon in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -808,7 +818,7 @@
 				ARCHS = (
 					arm64,
 				);
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = internkim.app;
 				CODE_SIGN_ENTITLEMENTS = "internkim-tauri_iOS/internkim-tauri_iOS.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				DEVELOPMENT_TEAM = LJZ4ZSMBLZ;
@@ -903,7 +913,7 @@
 				ARCHS = (
 					arm64,
 				);
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = internkim.app;
 				CODE_SIGN_ENTITLEMENTS = "internkim-tauri_iOS/internkim-tauri_iOS.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				DEVELOPMENT_TEAM = LJZ4ZSMBLZ;
