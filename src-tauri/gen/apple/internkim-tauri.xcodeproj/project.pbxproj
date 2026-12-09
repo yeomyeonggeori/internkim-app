@@ -442,16 +442,16 @@
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
 					213E995F25A2BF4D7B2C82E6 = {
-						DevelopmentTeam = 54YH9ZX7FX;
+						DevelopmentTeam = LJZ4ZSMBLZ;
 					};
 					55A3AC2369547F28A9845FFD = {
-						DevelopmentTeam = 54YH9ZX7FX;
+						DevelopmentTeam = LJZ4ZSMBLZ;
 					};
 					7449EC7589BD8141CD7115A1 = {
-						DevelopmentTeam = 54YH9ZX7FX;
+						DevelopmentTeam = LJZ4ZSMBLZ;
 					};
 					E0A6DE12744EE108D0983143 = {
-						DevelopmentTeam = 54YH9ZX7FX;
+						DevelopmentTeam = LJZ4ZSMBLZ;
 					};
 				};
 			};
@@ -616,7 +616,7 @@
 					arm64,
 				);
 				CODE_SIGN_ENTITLEMENTS = AttendanceWidget/AttendanceWidget.entitlements;
-				DEVELOPMENT_TEAM = 54YH9ZX7FX;
+				DEVELOPMENT_TEAM = LJZ4ZSMBLZ;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = AttendanceWidget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -625,7 +625,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = app.intern.kim.attendancewidget;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.intern.kim.attendancewidget;
 				PRODUCT_NAME = AttendanceWidget;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -694,7 +694,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
-				DEVELOPMENT_TEAM = 54YH9ZX7FX;
+				DEVELOPMENT_TEAM = LJZ4ZSMBLZ;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -702,7 +702,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = app.intern.kim.AttendanceWidgetTests;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.intern.kim.AttendanceWidgetTests;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -715,7 +715,7 @@
 				ARCHS = (
 					arm64,
 				);
-				DEVELOPMENT_TEAM = 54YH9ZX7FX;
+				DEVELOPMENT_TEAM = LJZ4ZSMBLZ;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = NotificationService/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
@@ -724,7 +724,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = app.intern.kim.NotificationService;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.intern.kim.NotificationService;
 				PRODUCT_NAME = NotificationService;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -740,7 +740,7 @@
 					arm64,
 				);
 				CODE_SIGN_ENTITLEMENTS = AttendanceWidget/AttendanceWidget.entitlements;
-				DEVELOPMENT_TEAM = 54YH9ZX7FX;
+				DEVELOPMENT_TEAM = LJZ4ZSMBLZ;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = AttendanceWidget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -749,7 +749,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = app.intern.kim.attendancewidget;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.intern.kim.attendancewidget;
 				PRODUCT_NAME = AttendanceWidget;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -764,7 +764,7 @@
 				ARCHS = (
 					arm64,
 				);
-				DEVELOPMENT_TEAM = 54YH9ZX7FX;
+				DEVELOPMENT_TEAM = LJZ4ZSMBLZ;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = NotificationService/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
@@ -773,7 +773,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = app.intern.kim.NotificationService;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.intern.kim.NotificationService;
 				PRODUCT_NAME = NotificationService;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -786,7 +786,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
-				DEVELOPMENT_TEAM = 54YH9ZX7FX;
+				DEVELOPMENT_TEAM = LJZ4ZSMBLZ;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -794,7 +794,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = app.intern.kim.AttendanceWidgetTests;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.intern.kim.AttendanceWidgetTests;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -811,7 +811,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "internkim-tauri_iOS/internkim-tauri_iOS.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				DEVELOPMENT_TEAM = 54YH9ZX7FX;
+				DEVELOPMENT_TEAM = LJZ4ZSMBLZ;
 				ENABLE_BITCODE = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -825,7 +825,7 @@
 				);
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = app.intern.kim;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.intern.kim;
 				PRODUCT_NAME = internkim;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -906,7 +906,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "internkim-tauri_iOS/internkim-tauri_iOS.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				DEVELOPMENT_TEAM = 54YH9ZX7FX;
+				DEVELOPMENT_TEAM = LJZ4ZSMBLZ;
 				ENABLE_BITCODE = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -920,7 +920,7 @@
 				);
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = app.intern.kim;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.intern.kim;
 				PRODUCT_NAME = internkim;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";

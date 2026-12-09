@@ -2,7 +2,7 @@ apply plugin: 'com.android.library'
 apply from: "${projectDir}/../../android/variables.gradle"
 
 android {
-    namespace = "app.intern.kim.notification"
+    namespace = "ai.intern.kim.notification"
     compileSdk = project.ext.compileSdkVersion
     defaultConfig {
         minSdk = project.ext.minSdkVersion

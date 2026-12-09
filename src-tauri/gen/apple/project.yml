@@ -1,6 +1,6 @@
 name: internkim-tauri
 options:
-  bundleIdPrefix: app.intern.kim
+  bundleIdPrefix: ai.intern.kim
   deploymentTarget:
     iOS: 15.0
 fileGroups: [../../src]
@@ -11,8 +11,8 @@ settingGroups:
   app:
     base:
       PRODUCT_NAME: internkim
-      PRODUCT_BUNDLE_IDENTIFIER: app.intern.kim
-      DEVELOPMENT_TEAM: 54YH9ZX7FX
+      PRODUCT_BUNDLE_IDENTIFIER: ai.intern.kim
+      DEVELOPMENT_TEAM: LJZ4ZSMBLZ
 targetTemplates:
   app:
     type: application
@@ -74,9 +74,9 @@ targets:
         com.apple.developer.associated-domains:
           - webcredentials:intern.kim
         com.apple.security.application-groups:
-          - group.app.intern.kim
+          - group.ai.intern.kim
         keychain-access-groups:
-          - $(AppIdentifierPrefix)app.intern.kim
+          - $(AppIdentifierPrefix)ai.intern.kim
     scheme:
       environmentVariables:
         RUST_BACKTRACE: full
@@ -134,14 +134,14 @@ targets:
       path: AttendanceWidget/AttendanceWidget.entitlements
       properties:
         com.apple.security.application-groups:
-          - group.app.intern.kim
+          - group.ai.intern.kim
         keychain-access-groups:
-          - $(AppIdentifierPrefix)app.intern.kim
+          - $(AppIdentifierPrefix)ai.intern.kim
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.intern.kim.attendancewidget
+        PRODUCT_BUNDLE_IDENTIFIER: ai.intern.kim.attendancewidget
         PRODUCT_NAME: AttendanceWidget
-        DEVELOPMENT_TEAM: 54YH9ZX7FX
+        DEVELOPMENT_TEAM: LJZ4ZSMBLZ
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: false
         ARCHS: [arm64]
@@ -167,9 +167,9 @@ targets:
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.intern.kim.NotificationService
+        PRODUCT_BUNDLE_IDENTIFIER: ai.intern.kim.NotificationService
         PRODUCT_NAME: NotificationService
-        DEVELOPMENT_TEAM: 54YH9ZX7FX
+        DEVELOPMENT_TEAM: LJZ4ZSMBLZ
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: false
         ARCHS: [arm64]
@@ -194,8 +194,8 @@ targets:
         buildPhase: resources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.intern.kim.AttendanceWidgetTests
-        DEVELOPMENT_TEAM: 54YH9ZX7FX
+        PRODUCT_BUNDLE_IDENTIFIER: ai.intern.kim.AttendanceWidgetTests
+        DEVELOPMENT_TEAM: LJZ4ZSMBLZ
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: true
     scheme:

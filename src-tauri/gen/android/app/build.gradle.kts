@@ -26,10 +26,10 @@ val signingValues = Properties().apply {
 
 android {
     compileSdk = 37
-    namespace = "app.intern.kim"
+    namespace = "ai.intern.kim"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "app.intern.kim"
+        applicationId = "ai.intern.kim"
         minSdk = 24
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()

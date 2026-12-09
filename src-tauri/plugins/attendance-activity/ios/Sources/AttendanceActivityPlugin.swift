@@ -3,7 +3,7 @@ import UIKit
 import os
 
 class AttendanceActivityPlugin: Plugin {
-    private static let log = Logger(subsystem: "app.intern.kim", category: "attendance-activity")
+    private static let log = Logger(subsystem: "ai.intern.kim", category: "attendance-activity")
 
     private lazy var tokens = AttendanceActivityTokens { [weak self] token in
         self?.announce(token)

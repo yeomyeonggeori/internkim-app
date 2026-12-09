@@ -7,8 +7,8 @@ struct AttendanceWidgetCredential {
 }
 
 enum AttendanceWidgetStore {
-    static let appGroup = "group.app.intern.kim"
-    private static let keychainService = "app.intern.kim.widget"
+    static let appGroup = "group.ai.intern.kim"
+    private static let keychainService = "ai.intern.kim.widget"
     private static let tokenAccount = "public-api-token"
     private static let tokenNameAccount = "public-api-token-name"
     private static let installAccount = "install-id"
@@ -18,7 +18,7 @@ enum AttendanceWidgetStore {
     private static var accessGroup: String? {
         guard let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String,
               !prefix.isEmpty, !prefix.hasPrefix("$(") else { return nil }
-        return "\(prefix)app.intern.kim"
+        return "\(prefix)ai.intern.kim"
     }
 
     static var sharedDefaults: UserDefaults? {

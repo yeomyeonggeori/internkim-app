@@ -115,7 +115,7 @@ final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
 class FileDownloadPlugin: Plugin {
     private let delegate = DownloadDelegate()
     private lazy var session: URLSession = {
-        let identifier = "\(Bundle.main.bundleIdentifier ?? "app.intern.kim").file-download"
+        let identifier = "\(Bundle.main.bundleIdentifier ?? "ai.intern.kim").file-download"
         let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
         configuration.sessionSendsLaunchEvents = false
         return URLSession(configuration: configuration, delegate: delegate, delegateQueue: delegate.queue)
