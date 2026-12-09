@@ -27,6 +27,7 @@ const RESERVED_FIRST_SEGMENTS: &[&str] = &[
     "files",
     "flow",
     "handoff",
+    "kimmini",
     "task",
     "mail",
     "manifest-apple.webmanifest",
