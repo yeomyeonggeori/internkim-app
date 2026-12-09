@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Draw the Android app's launcher icons from assets/internkim.square.png.
+
+The square is internkim's artwork, edge to edge on its blue. Android shows an
+adaptive icon's foreground only through the middle 72 of its 108 dp, masked
+again to the launcher's shape, and tauri icon writes that foreground edge to
+edge. So the foreground is drawn first, the artwork at 70% of the canvas, and
+named in src-tauri/app-icon.json. It carries the digest of the square it came
+from, which tools/tests/test_android_launcher_icon.py holds to the square.
+
+tauri icon writes the other platforms' icons from the same manifest, but this
+keeps only Android's: the Mac's icon.icns is internkim's tools/generate-icons'
+from the finished icon, and iOS draws its own in Icon Composer.
+
+Run it after copying a new square from internkim:
+
+    tools/render-app-icons
+"""
+
+import hashlib
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+SQUARE = REPOSITORY / "assets" / "internkim.square.png"
+TAURI_DIRECTORY = REPOSITORY / "src-tauri"
+MANIFEST = TAURI_DIRECTORY / "app-icon.json"
+ANDROID_FOREGROUND = TAURI_DIRECTORY / "icons" / "android-foreground.png"
+ANDROID_RESOURCES = TAURI_DIRECTORY / "gen" / "android" / "app" / "src" / "main" / "res"
+ANDROID_ARTWORK_SHARE = 0.70
+SOURCE_DIGEST_PREFIX = "derived-from-sha256:"
+
+
+def source_digest(path=SQUARE):
+    return SOURCE_DIGEST_PREFIX + hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def draw_the_android_foreground():
+    width = int(subprocess.run(["magick", "identify", "-format", "%w", str(SQUARE)], check=True, capture_output=True, text=True).stdout)
+    artwork = round(width * ANDROID_ARTWORK_SHARE)
+    subprocess.run(
+        [
+            "magick", str(SQUARE),
+            "-resize", f"{artwork}x{artwork}",
+            "-background", "none", "-gravity", "center", "-extent", f"{width}x{width}",
+            "-define", "png:exclude-chunks=date,time",
+            "-set", "comment", source_digest(),
+            str(ANDROID_FOREGROUND),
+        ],
+        check=True,
+    )
+
+
+def render_the_launcher_icons():
+    with tempfile.TemporaryDirectory() as output:
+        subprocess.run(["bunx", "@tauri-apps/cli@2", "icon", str(MANIFEST), "-o", output], check=True, cwd=REPOSITORY)
+        shutil.copytree(Path(output) / "android", ANDROID_RESOURCES, dirs_exist_ok=True)
+
+
+if __name__ == "__main__":
+    draw_the_android_foreground()
+    render_the_launcher_icons()
