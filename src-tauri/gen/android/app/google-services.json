@@ -7,6 +7,28 @@
   "client": [
     {
       "client_info": {
+        "mobilesdk_app_id": "1:319567169939:android:e0251337a5679c38c74066",
+        "android_client_info": {
+          "package_name": "ai.intern.kim"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBlI696RTbXIxcPEsKXEjGWYbZDyAlQ2Tc"
+        },
+        {
+          "current_key": "AIzaSyAW259csW2e8iHLtBO5xluzpMzNCD0Bb3s"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
         "mobilesdk_app_id": "1:319567169939:android:d2ed8b05fa9f58f4c74066",
         "android_client_info": {
           "package_name": "app.intern.kim"
@@ -14,6 +36,9 @@
       },
       "oauth_client": [],
       "api_key": [
+        {
+          "current_key": "AIzaSyBlI696RTbXIxcPEsKXEjGWYbZDyAlQ2Tc"
+        },
         {
           "current_key": "AIzaSyAW259csW2e8iHLtBO5xluzpMzNCD0Bb3s"
         }
