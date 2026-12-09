@@ -1,4 +1,5 @@
 {
   "default": "../assets/internkim.square.png",
-  "bg_color": "#0E59B3"
+  "bg_color": "#0E59B3",
+  "android_fg": "icons/android-foreground.png"
 }
