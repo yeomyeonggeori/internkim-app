@@ -13,5 +13,6 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     webView.setBackgroundColor(PageBackgroundColors.current(resources))
+    WebViewInsets.follow(webView)
   }
 }
