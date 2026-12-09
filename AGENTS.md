@@ -20,9 +20,9 @@ the codebase. Keep it short, concrete, and updated when workflows change.
 ## What must not change
 
 - The app is one app to Apple and Google only while its identity holds: the
-  identifier `app.intern.kim` in `src-tauri/tauri.conf.json`, the Apple team,
-  and the signing certificates. Changing any of them makes a different app,
-  and installed copies stop updating.
+  identifier `ai.intern.kim` in `src-tauri/tauri.conf.json`, the Apple team
+  `LJZ4ZSMBLZ`, and the signing certificates. Changing any of them makes a
+  different app, and installed copies stop updating.
 - An iOS build number is higher than every one uploaded before it.
 
 ## Files copied from internkim

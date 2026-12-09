@@ -8,7 +8,7 @@ use tauri::{
 };
 
 #[cfg(target_os = "android")]
-const ANDROID_PACKAGE: &str = "app.intern.kim";
+const ANDROID_PACKAGE: &str = "ai.intern.kim";
 #[cfg(target_os = "android")]
 const ANDROID_CLASS: &str = "ShareSheetPlugin";
 

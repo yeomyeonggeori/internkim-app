@@ -4,11 +4,11 @@
 <dict>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.app.intern.kim</string>
+		<string>group.ai.intern.kim</string>
 	</array>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>$(AppIdentifierPrefix)app.intern.kim</string>
+		<string>$(AppIdentifierPrefix)ai.intern.kim</string>
 	</array>
 </dict>
 </plist>

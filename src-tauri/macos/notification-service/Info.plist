@@ -9,7 +9,7 @@
 	<key>CFBundleExecutable</key>
 	<string>NotificationService</string>
 	<key>CFBundleIdentifier</key>
-	<string>app.intern.kim.NotificationService</string>
+	<string>ai.intern.kim.NotificationService</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
