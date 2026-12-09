@@ -12,6 +12,8 @@ class KeyboardPlugin: Plugin {
 
     @objc public override func load(webview: WKWebView) {
         self.webview = webview
+        webview.scrollView.contentInsetAdjustmentBehavior = .never
+        webview.setNeedsLayout()
     }
 
     @objc public func setAccessoryBar(_ invoke: Invoke) throws {

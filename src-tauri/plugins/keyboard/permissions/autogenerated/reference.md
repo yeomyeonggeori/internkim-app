@@ -1,12 +1,13 @@
 ## Default Permission
 
-Lets the web app hear when the on-screen keyboard opens and closes, and hide the iOS keyboard accessory bar
+Lets the web app hear when the on-screen keyboard opens and closes, read how far Android's system bars reach over the page, and hide the iOS keyboard accessory bar
 
 #### This default permission set includes the following:
 
 - `allow-register-listener`
 - `allow-remove-listener`
 - `allow-set-accessory-bar`
+- `allow-system-insets`
 
 ## Permission Table
 
@@ -91,6 +92,32 @@ Enables the set_accessory_bar command without any pre-configured scope.
 <td>
 
 Denies the set_accessory_bar command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`keyboard:allow-system-insets`
+
+</td>
+<td>
+
+Enables the system_insets command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`keyboard:deny-system-insets`
+
+</td>
+<td>
+
+Denies the system_insets command without any pre-configured scope.
 
 </td>
 </tr>
