@@ -65,6 +65,10 @@ final class AttendanceAPI {
     }
 
     private JSONObject invoke(String tool, JSONObject input) throws Failure, JSONException {
+        return new JSONObject(call(tool, input)).getJSONObject("result");
+    }
+
+    String call(String tool, JSONObject input) throws Failure, JSONException {
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(credential.origin + "/api/v1/tools/" + tool + "/invoke").openConnection();
@@ -85,7 +89,7 @@ final class AttendanceAPI {
                 Log.w(logTag, tool + " answered " + status + ": " + answer);
                 throw new Failure(refusalIn(answer, status));
             }
-            return new JSONObject(answer).getJSONObject("result");
+            return answer;
         } catch (IOException unreachable) {
             Log.w(logTag, "the widget could not reach " + tool + " at " + credential.origin, unreachable);
             throw new Failure(context.getString(R.string.attendance_widget_unreachable), unreachable);

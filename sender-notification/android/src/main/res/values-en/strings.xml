@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notification_reply_action">Reply</string>
+    <string name="notification_reply_hint">Message</string>
+    <string name="notification_reply_not_sent">Not sent</string>
+</resources>

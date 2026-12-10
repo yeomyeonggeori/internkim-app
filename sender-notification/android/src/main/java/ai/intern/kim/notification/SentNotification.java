@@ -19,7 +19,7 @@ public final class SentNotification {
     public final String imageURL;
     public final Map<String, String> data;
 
-    private SentNotification(String messageID, Map<String, String> data) {
+    SentNotification(String messageID, Map<String, String> data) {
         this.messageID = messageID;
         this.data = Collections.unmodifiableMap(new HashMap<>(data));
         this.title = valueOf(data, "title");
