@@ -1,16 +1,14 @@
 """What the Tauri ship tools share: a failure that names itself, a command runner,
-the App Store Connect API key, and a throwaway checkout of the commit being shipped.
+and a throwaway checkout of the commit being shipped.
 """
 
 import contextlib
-import os
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 TAURI_DIRECTORY = Path("src-tauri")
-API_KEY_VARIABLES = ("APPLE_API_KEY", "APPLE_API_ISSUER", "APPLE_API_KEY_PATH")
 FAILURE_OUTPUT_LINES = 20
 
 
@@ -31,13 +29,6 @@ def run(command: list[str], directory: Path, environment: dict[str, str] | None 
         output = "\n".join((finished.stdout + finished.stderr).splitlines()[-FAILURE_OUTPUT_LINES:])
         raise ShipFailure(f"{' '.join(command[:4])} failed in {directory}:\n{output}")
     return finished.stdout
-
-
-def api_key_environment(purpose: str) -> dict[str, str]:
-    missing = [name for name in API_KEY_VARIABLES if not os.environ.get(name)]
-    if missing:
-        raise ShipFailure(f"set {', '.join(missing)}: the App Store Connect API key {purpose}")
-    return dict(os.environ)
 
 
 @contextlib.contextmanager

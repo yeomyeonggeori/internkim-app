@@ -42,6 +42,10 @@ the codebase. Keep it short, concrete, and updated when workflows change.
 - `tools/ship-tauri-ios` and `tools/ship-tauri-macos` build from a commit,
   `origin/main` unless `--ref` names another, in a throwaway checkout. Their
   `--help` says what each needs.
+- `tools/ship-testflight` builds the iOS app with `tools/ship-tauri-ios`,
+  uploads it, and sends the build to the TestFlight tester groups.
+- The three tools take the App Store Connect key from the vault, so they run
+  through `monkeys run`. `.monkeys` names the variables.
 - A Mac release is two steps: `tools/ship-tauri-macos` writes the disk image,
   the update archive and its signature to a directory, and
   `tools/publish-tauri-macos` creates the release installed apps update from.

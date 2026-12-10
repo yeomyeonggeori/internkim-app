@@ -15,7 +15,7 @@ the tools that build and sign a release.
 | `attendance-widget/` | the attendance widget, as a Tauri plugin and an Android module |
 | `sender-notification/` | Android notification code |
 | `android/` | the Gradle root the Android modules build under |
-| `tools/` | `ship-tauri-ios` and `ship-tauri-macos`, and what they call |
+| `tools/` | `ship-tauri-ios`, `ship-tauri-macos` and `ship-testflight`, and what they call |
 
 ## Building
 
@@ -25,8 +25,8 @@ android/gradlew -p android :attendance-widget:testDebugUnitTest :sender-notifica
 ```
 
 The Mac build bundles two programs that `tools/prepare-agent-desktop` places
-first. `tools/ship-tauri-ios --help` and `tools/ship-tauri-macos --help` say
-what a signed release needs.
+first. `tools/ship-tauri-ios --help`, `tools/ship-tauri-macos --help` and
+`tools/ship-testflight --help` say what a signed release needs.
 
 ## Files shared with internkim
 

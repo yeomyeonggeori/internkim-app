@@ -20,10 +20,10 @@ The commit is checked out into a temporary worktree, so local changes never
 ship. The Developer ID identity is read from the keychain by the team the
 entitlements name. The ticket is stapled to the disk image, not to the app
 inside it: a Mac that has never opened the app asks Apple about it once.
+`.monkeys` names what the vault must hold for it.
 
-    APPLE_API_KEY=<key id> APPLE_API_ISSUER=<issuer id> APPLE_API_KEY_PATH=<.p8 path> \\
-    TAURI_SIGNING_PRIVATE_KEY_PATH=<updater key path> TAURI_SIGNING_PRIVATE_KEY_PASSWORD=<its password> \\
-        tools/ship-tauri-macos --version 1.0.0 --provisioning-profile <.provisionprofile path> \\
+    TAURI_SIGNING_PRIVATE_KEY_PATH=<updater key path> \\
+        monkeys run tools/ship-tauri-macos --version 1.0.0 --provisioning-profile <.provisionprofile path> \\
         --output <directory> [--ref origin/main]
 """
 
@@ -39,7 +39,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from mac_disk_image import pack_disk_image
 from mac_update_archive import kept_application, refuse_a_missing_updater_key, signed_update_archive
-from tauri_shipping import TAURI_DIRECTORY, ShipFailure, api_key_environment, checkout_of, run, say
+from apple_api_key import api_key_environment
+from tauri_shipping import TAURI_DIRECTORY, ShipFailure, checkout_of, run, say
 
 SIGNED_OVERLAY = "tauri.macos-signed.conf.json"
 DISK_IMAGE_BACKGROUND = TAURI_DIRECTORY / "macos/disk-image/background.png"
@@ -163,23 +164,23 @@ def parse_arguments() -> argparse.Namespace:
 
 
 def ship(arguments: argparse.Namespace, scratch: Path) -> list[Path]:
-    environment = api_key_environment("notarizes the disk image")
-    refuse_a_missing_updater_key()
-    profile = arguments.provisioning_profile.resolve()
-    with checkout_of(arguments.ref, scratch) as checkout:
-        entitlements = declared_entitlements(checkout)
-        refuse_a_profile_that_grants_less(profile, entitlements, scratch)
-        identity = signing_identity(entitlements[TEAM_KEY], scratch)
-        application = build_application(checkout, arguments.version, profile, environment)
-        say(f"built {arguments.version}")
-        sign_application(application, identity, entitlements, checkout / EXTENSION_ENTITLEMENTS, scratch)
-        refuse_an_application_signed_with_less(application, entitlements, scratch)
-        kept = kept_application(application, scratch)
-        image = signed_disk_image(application, checkout / DISK_IMAGE_BACKGROUND, arguments.version, identity, scratch)
-    say(f"signed: {image.name}")
-    notarize(image, scratch, environment)
-    refuse_an_image_gatekeeper_rejects(image, scratch)
-    archive, signature = signed_update_archive(kept, arguments.version, ARCHITECTURE_LABEL, scratch, environment)
+    with api_key_environment("notarizes the disk image") as environment:
+        refuse_a_missing_updater_key()
+        profile = arguments.provisioning_profile.resolve()
+        with checkout_of(arguments.ref, scratch) as checkout:
+            entitlements = declared_entitlements(checkout)
+            refuse_a_profile_that_grants_less(profile, entitlements, scratch)
+            identity = signing_identity(entitlements[TEAM_KEY], scratch)
+            application = build_application(checkout, arguments.version, profile, environment)
+            say(f"built {arguments.version}")
+            sign_application(application, identity, entitlements, checkout / EXTENSION_ENTITLEMENTS, scratch)
+            refuse_an_application_signed_with_less(application, entitlements, scratch)
+            kept = kept_application(application, scratch)
+            image = signed_disk_image(application, checkout / DISK_IMAGE_BACKGROUND, arguments.version, identity, scratch)
+        say(f"signed: {image.name}")
+        notarize(image, scratch, environment)
+        refuse_an_image_gatekeeper_rejects(image, scratch)
+        archive, signature = signed_update_archive(kept, arguments.version, ARCHITECTURE_LABEL, scratch, environment)
     arguments.output.mkdir(parents=True, exist_ok=True)
     return [Path(shutil.copy2(shipped, arguments.output)) for shipped in (image, archive, signature)]
 
