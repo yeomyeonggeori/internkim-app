@@ -36,11 +36,13 @@ const RESERVED_FIRST_SEGMENTS: &[&str] = &[
     "mini",
     "oauth",
     "organization",
+    "privacy",
     "room",
     "runs",
     "settings",
     "share",
     "start",
+    "terms",
 ];
 
 #[derive(Debug, PartialEq, Eq)]
