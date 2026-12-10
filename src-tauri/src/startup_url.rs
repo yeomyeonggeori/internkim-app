@@ -33,6 +33,7 @@ const RESERVED_FIRST_SEGMENTS: &[&str] = &[
     "manifest-apple.webmanifest",
     "memory",
     "messenger",
+    "mini",
     "oauth",
     "organization",
     "room",
