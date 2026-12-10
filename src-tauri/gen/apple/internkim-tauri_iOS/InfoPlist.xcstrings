@@ -5,6 +5,12 @@
       "comment" : "Privacy - Photo Library Additions Usage Description",
       "extractionState" : "manual",
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "InternKim saves the pictures and videos you download into your photo library."
+          }
+        },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
