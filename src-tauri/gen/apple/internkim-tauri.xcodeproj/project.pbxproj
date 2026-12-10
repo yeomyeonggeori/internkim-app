@@ -22,6 +22,7 @@
 		2AC2AE86A5F4CD60E0310143 /* AttendanceLockScreenCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D6CFC6167511DD1F9B8752D /* AttendanceLockScreenCards.swift */; };
 		3593D97A8C6885F754B25870 /* AttendanceWorkplaceEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16330B6ABF52AF8265733E88 /* AttendanceWorkplaceEntity.swift */; };
 		38EB3E02C5638EB2F894A358 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 23B16A68ADED9663C4C3BE02 /* InfoPlist.xcstrings */; };
+		4AF2FAA26C7EF3E55F3D5EAC /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 8A1ED22EF5875FC2987BE29C /* Localizable.xcstrings */; };
 		4D10CE0CCDE783569138CD75 /* AttendanceWorkplaceEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16330B6ABF52AF8265733E88 /* AttendanceWorkplaceEntity.swift */; };
 		5055A35A131DAB76C9EC10C8 /* AttendanceAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 376FC6076767C2870C11BF3F /* AttendanceAPI.swift */; };
 		5DEF13ED5C9707DCE3D6AD65 /* AttendanceWidgetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E05D905ADA03C94AA2AA0BCA /* AttendanceWidgetStore.swift */; };
@@ -128,6 +129,7 @@
 		7D528E9AEDABF1A97F66BD0D /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 		7EE4D917B118424DC7723D25 /* AttendanceWidgetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceWidgetView.swift; sourceTree = "<group>"; };
 		83BB1D1F7EE29037073F1E0E /* AttendanceActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceActivityAttributes.swift; sourceTree = "<group>"; };
+		8A1ED22EF5875FC2987BE29C /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		8E99BC8CB140A74D40622C69 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
 		92BA6FB759AAA6874AF9F67A /* AttendanceLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceLiveActivity.swift; sourceTree = "<group>"; };
 		9A33CF657BD172E91FB9F83F /* AttendanceWidgetIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceWidgetIntents.swift; sourceTree = "<group>"; };
@@ -202,6 +204,7 @@
 				23B16A68ADED9663C4C3BE02 /* InfoPlist.xcstrings */,
 				B15C35A169EFBB342C1E61C3 /* internkim-tauri_iOS.entitlements */,
 				4D211D89BACF31EE98E2E6A4 /* PrivacyInfo.xcprivacy */,
+				8A1ED22EF5875FC2987BE29C /* Localizable.xcstrings */,
 			);
 			path = "internkim-tauri_iOS";
 			sourceTree = "<group>";
@@ -511,6 +514,7 @@
 				38EB3E02C5638EB2F894A358 /* InfoPlist.xcstrings in Resources */,
 				87CBAEFE935690D0C38821A8 /* LaunchScreen.storyboard in Resources */,
 				289C93DBB39795627FED4BE0 /* PrivacyInfo.xcprivacy in Resources */,
+				4AF2FAA26C7EF3E55F3D5EAC /* Localizable.xcstrings in Resources */,
 				7E4032AA876343F525818F73 /* assets in Resources */,
 				E9B30043BEA50F8E0040F076 /* internkim.app.icon in Resources */,
 			);
