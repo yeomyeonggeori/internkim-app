@@ -17,30 +17,34 @@ and that archive's signature, made with the updater key. tools/mac_update_archiv
 says why the archive is packed here and what it holds.
 
 The commit is checked out into a temporary worktree, so local changes never
-ship. The Developer ID identity is read from the keychain by the team the
-entitlements name. The ticket is stapled to the disk image, not to the app
-inside it: a Mac that has never opened the app asks Apple about it once.
-`.monkeys` names what the vault must hold for it.
+ship. The provisioning profile, the Developer ID certificate and the updater key
+come from the vault. The certificate is imported into a throwaway keychain, and
+its identity is matched to the team the entitlements name. The ticket is
+stapled to the disk image, not to the app inside it: a Mac that has never
+opened the app asks Apple about it once. `.monkeys` names what the vault must
+hold for it.
 
-    TAURI_SIGNING_PRIVATE_KEY_PATH=<updater key path> \\
-        monkeys run tools/ship-tauri-macos --version 1.0.0 --provisioning-profile <.provisionprofile path> \\
-        --output <directory> [--ref origin/main]
+    monkeys run tools/ship-tauri-macos --version 1.0.0 --output <directory> [--ref origin/main]
 """
 
 import argparse
+import contextlib
 import json
 import plistlib
 import shutil
 import sys
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from mac_disk_image import pack_disk_image
+from mac_signing_keychain import CERTIFICATE_PASSWORD_VARIABLE, CERTIFICATE_VARIABLE, developer_id_keychain
 from mac_update_archive import kept_application, refuse_a_missing_updater_key, signed_update_archive
 from apple_api_key import api_key_environment
 from tauri_shipping import TAURI_DIRECTORY, ShipFailure, checkout_of, run, say
+from vault_files import file_from_vault
 
 SIGNED_OVERLAY = "tauri.macos-signed.conf.json"
 DISK_IMAGE_BACKGROUND = TAURI_DIRECTORY / "macos/disk-image/background.png"
@@ -52,6 +56,8 @@ TEAM_KEY = "com.apple.developer.team-identifier"
 PUSH_ENVIRONMENT_KEY = "com.apple.developer.aps-environment"
 IDENTITY_KIND = "Developer ID Application"
 ANY_VALUE = "*"
+PROVISIONING_PROFILE_VARIABLE = "MACOS_PROVISIONING_PROFILE_BASE64"
+SIGNING_INPUT_VARIABLES = (PROVISIONING_PROFILE_VARIABLE, CERTIFICATE_VARIABLE, CERTIFICATE_PASSWORD_VARIABLE)
 
 
 def signed_overlay(checkout: Path) -> dict:
@@ -83,14 +89,14 @@ def refuse_a_profile_that_grants_less(profile: Path, declared: dict, scratch: Pa
     granted = profile_entitlements(profile, scratch)
     gaps = [key for key, value in declared.items() if key not in granted or not grants(granted[key], value)]
     if gaps:
-        raise ShipFailure(f"{profile} does not grant what the app declares, so macOS would refuse to start it:\n" + "\n".join(gaps))
+        raise ShipFailure(f"the provisioning profile in {PROVISIONING_PROFILE_VARIABLE} does not grant what the app declares, so macOS would refuse to start it:\n" + "\n".join(gaps))
 
 
-def signing_identity(team: str, scratch: Path) -> str:
-    listed = run(["security", "find-identity", "-v", "-p", "codesigning"], scratch)
+def signing_identity(team: str, keychain: Path, scratch: Path) -> str:
+    listed = run(["security", "find-identity", "-v", "-p", "codesigning", str(keychain)], scratch)
     matching = [line.split()[1] for line in listed.splitlines() if f'"{IDENTITY_KIND}: ' in line and line.rstrip().endswith(f'({team})"')]
     if not matching:
-        raise ShipFailure(f"no {IDENTITY_KIND} identity of team {team} is in the keychain: import the certificate with its private key")
+        raise ShipFailure(f"the certificate in {CERTIFICATE_VARIABLE} is not a {IDENTITY_KIND} identity of team {team}: store that identity with its private key")
     return matching[0]
 
 
@@ -157,20 +163,26 @@ def refuse_an_image_gatekeeper_rejects(image: Path, scratch: Path) -> None:
 def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--version", required=True, help="the version people see, such as 1.0.0")
-    parser.add_argument("--provisioning-profile", required=True, type=Path, help="the app's Developer ID provisioning profile")
     parser.add_argument("--output", required=True, type=Path, help="the directory that receives the disk image, the update archive and its signature")
     parser.add_argument("--ref", default="origin/main", help="the commit to build")
     return parser.parse_args()
 
 
-def ship(arguments: argparse.Namespace, scratch: Path) -> list[Path]:
+@contextlib.contextmanager
+def shipping_inputs(scratch: Path) -> Iterator[tuple[dict[str, str], Path, Path]]:
     with api_key_environment("notarizes the disk image") as environment:
         refuse_a_missing_updater_key()
-        profile = arguments.provisioning_profile.resolve()
+        with file_from_vault(PROVISIONING_PROFILE_VARIABLE, ".provisionprofile") as profile, developer_id_keychain(scratch) as keychain:
+            build_environment = {name: value for name, value in environment.items() if name not in SIGNING_INPUT_VARIABLES}
+            yield build_environment, profile, keychain
+
+
+def ship(arguments: argparse.Namespace, scratch: Path) -> list[Path]:
+    with shipping_inputs(scratch) as (environment, profile, keychain):
         with checkout_of(arguments.ref, scratch) as checkout:
             entitlements = declared_entitlements(checkout)
             refuse_a_profile_that_grants_less(profile, entitlements, scratch)
-            identity = signing_identity(entitlements[TEAM_KEY], scratch)
+            identity = signing_identity(entitlements[TEAM_KEY], keychain, scratch)
             application = build_application(checkout, arguments.version, profile, environment)
             say(f"built {arguments.version}")
             sign_application(application, identity, entitlements, checkout / EXTENSION_ENTITLEMENTS, scratch)
