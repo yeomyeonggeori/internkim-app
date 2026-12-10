@@ -26,7 +26,7 @@ class SenderNotificationService : FirebaseMessagingService() {
       return
     }
     SentNotification.from(message)?.let { sent ->
-      SenderNotificationPoster(this, Intent(this, MainActivity::class.java)).post(sent, SenderPicture.of(this, sent.pictureURL), MessagePicture.of(sent.imageURL))
+      SenderNotificationPoster(this, Intent(this, MainActivity::class.java), Intent(this, NotificationReplyReceiver::class.java)).post(sent, SenderPicture.of(this, sent.pictureURL), MessagePicture.of(sent.imageURL))
     }
     NotificationPlugin.instance?.triggerPushMessage(pushData(message))
   }

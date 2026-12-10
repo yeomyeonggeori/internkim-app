@@ -1,7 +1,6 @@
 import Tauri
 import UIKit
 import UserNotifications
-import WebKit
 
 class HoldBackArgs: Decodable {
     let tag: String
@@ -11,11 +10,12 @@ class ForegroundNotificationsPlugin: Plugin, UNUserNotificationCenterDelegate {
     private weak var wrappedDelegate: UNUserNotificationCenterDelegate?
     private var heldBackTag = ""
 
-    @objc public override func load(webview: WKWebView) {
+    override init() {
+        super.init()
         let center = UNUserNotificationCenter.current()
-        guard center.delegate !== self else { return }
         wrappedDelegate = center.delegate
         center.delegate = self
+        NotificationReply.registerCategory(on: center)
     }
 
     @objc public func holdBack(_ invoke: Invoke) throws {
@@ -54,6 +54,10 @@ class ForegroundNotificationsPlugin: Plugin, UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        if let reply = NotificationReply.typedReply(in: response) {
+            NotificationReply.send(reply, center: center, completion: completionHandler)
+            return
+        }
         guard let wrapped = wrappedDelegate,
               wrapped.responds(to: #selector(UNUserNotificationCenterDelegate.userNotificationCenter(_:didReceive:withCompletionHandler:)))
         else {

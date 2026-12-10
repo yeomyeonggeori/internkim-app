@@ -2,7 +2,6 @@ package ai.intern.kim.notification;
 
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -14,22 +13,30 @@ import androidx.core.app.Person;
 import androidx.core.content.pm.ShortcutInfoCompat;
 import androidx.core.content.pm.ShortcutManagerCompat;
 import androidx.core.graphics.drawable.IconCompat;
-import java.util.Map;
 
 public final class SenderNotificationPoster {
 
-    private static final String channelID = "internkim";
-    private static final String tapKey = "google.message_id";
+    static final String channelID = "internkim";
 
     private final Context context;
     private final Intent opening;
+    private final Intent replying;
 
-    public SenderNotificationPoster(Context context, Intent opening) {
+    public SenderNotificationPoster(Context context, Intent opening, Intent replying) {
         this.context = context;
         this.opening = opening;
+        this.replying = replying;
     }
 
     public void post(SentNotification sent, Bitmap picture, @Nullable Bitmap messagePicture) {
+        show(sent, picture, messagePicture, false);
+    }
+
+    public void restore(SentNotification sent, Bitmap picture, @Nullable Bitmap messagePicture) {
+        show(sent, picture, messagePicture, true);
+    }
+
+    private void show(SentNotification sent, Bitmap picture, @Nullable Bitmap messagePicture, boolean quietly) {
         ensureChannel();
         IconCompat icon = IconCompat.createWithBitmap(picture);
         String senderKey = sent.senderKey();
@@ -55,7 +62,10 @@ public final class SenderNotificationPoster {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
-            .setContentIntent(tapIntent(sent, standingTag));
+            .setOnlyAlertOnce(quietly)
+            .setContentIntent(ConversationOpening.of(context, opening, sent.messageID, sent.data, standingTag));
+
+        if (ReplyTarget.from(sent.data) != null) builder.addAction(ReplyAction.of(context, replying, sent, standingTag));
 
         if (messagePicture == null) {
             builder.setStyle(messagingStyle(sent, sender));
@@ -74,20 +84,6 @@ public final class SenderNotificationPoster {
 
     private static NotificationCompat.BigPictureStyle pictureStyle(SentNotification sent, Bitmap messagePicture) {
         return new NotificationCompat.BigPictureStyle().bigPicture(messagePicture).setSummaryText(sent.textShown());
-    }
-
-    private PendingIntent tapIntent(SentNotification sent, String standingTag) {
-        Intent tapped = new Intent(opening).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        tapped.putExtra(tapKey, sent.messageID);
-        for (Map.Entry<String, String> entry : sent.data.entrySet()) {
-            tapped.putExtra(entry.getKey(), entry.getValue());
-        }
-        return PendingIntent.getActivity(
-            context,
-            standingTag.hashCode(),
-            tapped,
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-        );
     }
 
     private void ensureChannel() {
