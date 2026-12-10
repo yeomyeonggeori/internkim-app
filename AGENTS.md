@@ -27,7 +27,8 @@ the codebase. Keep it short, concrete, and updated when workflows change.
 
 ## Files copied from internkim
 
-- `internal/desktop/commands.json`, `assets/internkim.square.png` and
+- `internal/desktop/commands.json` (internkim's
+  `internal/commandline/commands.json`), `assets/internkim.square.png` and
   `tests/fixtures/attendance-today-cases.json` are owned by internkim. Change
   them there first, then copy the file here. internkim's
   `web/tests/conventions/native-shell/app-repository-copies.test.ts` fails

@@ -31,6 +31,7 @@ signed release needs.
 
 ## Files shared with internkim
 
-`internal/desktop/commands.json`, `assets/internkim.square.png` and
-`tests/fixtures/attendance-today-cases.json` are copies. internkim owns them
+`internal/desktop/commands.json` (internkim's `internal/commandline/commands.json`),
+`assets/internkim.square.png` and `tests/fixtures/attendance-today-cases.json`
+are copies. internkim owns them
 and carries the test that fails when a copy here differs.
