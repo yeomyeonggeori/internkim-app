@@ -10,10 +10,9 @@ an ipa that does.
 
 The commit is checked out into a temporary worktree, so local changes never
 ship. Which testers receive the build is decided in App Store Connect after the
-upload, not here.
+upload, not here. `.monkeys` names what the vault must hold for it.
 
-    APPLE_API_KEY=<key id> APPLE_API_ISSUER=<issuer id> APPLE_API_KEY_PATH=<.p8 path> \\
-        tools/ship-tauri-ios --version 1.0.0 --build-number 2026102701 [--ref origin/main] [--no-upload]
+    monkeys run tools/ship-tauri-ios --version 1.0.0 --build-number 2026102701 [--ref origin/main] [--no-upload]
 """
 
 import argparse
@@ -26,7 +25,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from tauri_shipping import TAURI_DIRECTORY, ShipFailure, api_key_environment, checkout_of, run, say
+from apple_api_key import api_key_environment
+from tauri_shipping import TAURI_DIRECTORY, ShipFailure, checkout_of, run, say
 
 APPLE_PROJECT_DIRECTORY = TAURI_DIRECTORY / "gen/apple"
 ARCHIVE_NAME = "internkim-tauri_iOS.xcarchive"
@@ -136,8 +136,7 @@ def parse_arguments() -> argparse.Namespace:
 
 
 def ship(arguments: argparse.Namespace, scratch: Path) -> bool:
-    environment = api_key_environment("signs the export and the upload")
-    with checkout_of(arguments.ref, scratch) as checkout:
+    with api_key_environment("signs the export and the upload") as environment, checkout_of(arguments.ref, scratch) as checkout:
         team = development_team(checkout)
         archive = build_archive(checkout, arguments.version, arguments.build_number, environment)
         say(f"archived {arguments.version} ({arguments.build_number})")
