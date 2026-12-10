@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Build the Tauri Android app from a commit as an App Bundle signed with the upload key.
+
+The commit is checked out into a temporary worktree, so local changes never
+ship. The bundle is checked for a signature and copied to the output directory.
+Uploading it to Google Play is done in Play Console. `.monkeys` names what the
+vault must hold for it.
+
+The build needs the Android SDK, the NDK and a JDK, with `ANDROID_HOME`,
+`NDK_HOME` and `JAVA_HOME` set.
+
+    monkeys run tools/ship-tauri-android --version 1.0.0 --version-code 2026121001 --output <directory> [--ref origin/main]
+"""
+
+import argparse
+import json
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from android_signing import refuse_an_unsigned_bundle, signing_environment
+from tauri_shipping import TAURI_DIRECTORY, ShipFailure, checkout_of, run, say
+
+BUNDLE_OUTPUT_DIRECTORY = TAURI_DIRECTORY / "gen/android/app/build/outputs/bundle"
+
+
+def build_bundle(checkout: Path, version: str, version_code: int, environment: dict[str, str]) -> Path:
+    override = json.dumps({"version": version, "bundle": {"android": {"versionCode": version_code}}})
+    run(["cargo", "tauri", "android", "build", "--aab", "--ci", "--config", override], checkout, environment)
+    return built_bundle(checkout)
+
+
+def built_bundle(checkout: Path) -> Path:
+    bundles = sorted((checkout / BUNDLE_OUTPUT_DIRECTORY).rglob("*.aab"))
+    if len(bundles) != 1:
+        found = ", ".join(str(bundle) for bundle in bundles) or "none"
+        raise ShipFailure(f"expected one .aab under {BUNDLE_OUTPUT_DIRECTORY}, found {found}")
+    return bundles[0]
+
+
+def keep_bundle(bundle: Path, output: Path, version: str, version_code: int) -> Path:
+    output.mkdir(parents=True, exist_ok=True)
+    kept = output / f"internkim_{version}_{version_code}.aab"
+    shutil.copyfile(bundle, kept)
+    return kept
+
+
+def parse_arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--version", required=True, help="the version people see, such as 1.0.0")
+    parser.add_argument("--version-code", required=True, type=int, help="a number above every bundle already uploaded")
+    parser.add_argument("--output", required=True, type=Path, help="the directory that receives the bundle")
+    parser.add_argument("--ref", default="origin/main", help="the commit to build")
+    return parser.parse_args()
+
+
+def ship(arguments: argparse.Namespace, scratch: Path) -> None:
+    with signing_environment() as environment, checkout_of(arguments.ref, scratch) as checkout:
+        bundle = build_bundle(checkout, arguments.version, arguments.version_code, environment)
+        say(f"built {arguments.version} ({arguments.version_code})")
+        refuse_an_unsigned_bundle(bundle, scratch)
+        kept = keep_bundle(bundle, arguments.output, arguments.version, arguments.version_code)
+        say(f"shipped: {kept}")
+
+
+def main() -> int:
+    arguments = parse_arguments()
+    scratch = Path(tempfile.mkdtemp(prefix="internkim-ship-tauri-android-"))
+    try:
+        ship(arguments, scratch)
+    except ShipFailure as failure:
+        say(f"failed: {failure}")
+        return 1
+    shutil.rmtree(scratch)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

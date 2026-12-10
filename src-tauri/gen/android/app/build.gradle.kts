@@ -17,12 +17,10 @@ val tauriProperties = Properties().apply {
     }
 }
 
-val signingValues = Properties().apply {
-    val signingDescription = File(System.getProperty("user.home"), ".local/internkim-keys/internkim-signing.properties")
-    if (signingDescription.exists()) {
-        signingDescription.inputStream().use { load(it) }
-    }
-}
+val releaseKeystorePath: String? = System.getenv("ANDROID_KEYSTORE_PATH")
+
+fun releaseSigningValue(name: String): String =
+    requireNotNull(System.getenv(name)) { "set $name: ANDROID_KEYSTORE_PATH is set, so the release build signs with the upload key" }
 
 android {
     compileSdk = 37
@@ -36,12 +34,12 @@ android {
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
     signingConfigs {
-        if (!signingValues.isEmpty) {
+        if (releaseKeystorePath != null) {
             create("release") {
-                storeFile = file(signingValues.getProperty("storeFile"))
-                storePassword = signingValues.getProperty("storePassword")
-                keyAlias = signingValues.getProperty("keyAlias")
-                keyPassword = signingValues.getProperty("keyPassword")
+                storeFile = file(releaseKeystorePath)
+                storePassword = releaseSigningValue("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = releaseSigningValue("ANDROID_KEY_ALIAS")
+                keyPassword = releaseSigningValue("ANDROID_KEY_PASSWORD")
             }
         }
     }
@@ -59,7 +57,7 @@ android {
             }
         }
         getByName("release") {
-            if (!signingValues.isEmpty) {
+            if (releaseKeystorePath != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
             optimization {
