@@ -17,15 +17,26 @@ from pathlib import Path
 
 from tauri_shipping import ShipFailure, run
 
-UPDATER_KEY_VARIABLES = ("TAURI_SIGNING_PRIVATE_KEY_PATH", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD")
+UPDATER_KEY_VARIABLE = "TAURI_SIGNING_PRIVATE_KEY"
+UPDATER_KEY_PASSWORD_VARIABLE = "TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
 ARCHIVE_SUFFIX = ".app.tar.gz"
 SIGNATURE_SUFFIX = ".sig"
 
 
+def missing_updater_key_variables() -> list[str]:
+    missing = [] if os.environ.get(UPDATER_KEY_VARIABLE, "").strip() else [UPDATER_KEY_VARIABLE]
+    if UPDATER_KEY_PASSWORD_VARIABLE not in os.environ:
+        missing.append(UPDATER_KEY_PASSWORD_VARIABLE)
+    return missing
+
+
 def refuse_a_missing_updater_key() -> None:
-    missing = [name for name in UPDATER_KEY_VARIABLES if name not in os.environ]
+    missing = missing_updater_key_variables()
     if missing:
-        raise ShipFailure(f"set {', '.join(missing)}: the updater key signs the archive installed apps update from")
+        raise ShipFailure(
+            f"set {', '.join(missing)}: the updater key signs the archive installed apps update from. "
+            "`monkeys run <tool>` supplies them from the vault"
+        )
 
 
 def kept_application(application: Path, scratch: Path) -> Path:
