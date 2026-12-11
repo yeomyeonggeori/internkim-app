@@ -8,7 +8,8 @@ binaries_directory="$repository_root/src-tauri/binaries"
 usage() {
   echo "usage: prepare-agent-desktop [--target <rust target triple>]" >&2
   echo "  places the releases of agent-desktop and agent-browser that internal/desktop/commands.json pins," >&2
-  echo "  with the helper agent-desktop needs, in src-tauri/binaries for Tauri's bundle.externalBin;" >&2
+  echo "  with the helper agent-desktop needs, in src-tauri/binaries for Tauri's bundle.externalBin," >&2
+  echo "  then the browser station and its Moli through tools/prepare-browser-station;" >&2
   echo "  the target defaults to this machine's (rustc -vV)" >&2
   exit 1
 }
@@ -110,3 +111,4 @@ packaged_name_of() {
 
 place agent-desktop agent-desktop "$desktop_platform" agent-desktop ${helper:+"$helper"}
 place agent-browser "@agent-browser/cli-$browser_platform" "$browser_platform" agent-browser
+"$repository_root/tools/prepare-browser-station" --target "$target"

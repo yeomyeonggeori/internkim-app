@@ -4,9 +4,12 @@
 `cargo tauri build` signs the programs the app bundles with the app's own
 entitlements. Those name the app's identifier, which only the app's provisioning
 profile grants, so macOS refuses to start a bundled program signed that way.
-This builds unsigned, signs each bundled program without entitlements, the
-notification service extension with its own, and the app with the ones the
-signed overlay declares, set to production push. It
+This builds unsigned, signs each bundled program with the entitlements
+src-tauri/macos/programs holds under its name and with none when it holds
+none, the notification service extension with its own, and the app with the
+ones the signed overlay declares, set to production push. Moli runs V8, which
+the hardened runtime stops at its first compiled function unless the program
+may map memory for JIT. It
 refuses a provisioning profile that does not grant them, packs a disk image
 whose window shows where to drag the app, has Apple notarize it, staples the
 ticket, and keeps only an image Gatekeeper accepts. Finder arranges that
@@ -50,6 +53,7 @@ SIGNED_OVERLAY = "tauri.macos-signed.conf.json"
 DISK_IMAGE_BACKGROUND = TAURI_DIRECTORY / "macos/disk-image/background.png"
 EMBEDDED_PROFILE_NAME = "embedded.provisionprofile"
 EXTENSION_ENTITLEMENTS = TAURI_DIRECTORY / "macos/notification-service/NotificationService.entitlements"
+PROGRAM_ENTITLEMENTS = TAURI_DIRECTORY / "macos/programs"
 RUST_TARGET = "aarch64-apple-darwin"
 ARCHITECTURE_LABEL = "aarch64"
 TEAM_KEY = "com.apple.developer.team-identifier"
@@ -119,10 +123,16 @@ def bundled_programs(application: Path) -> list[Path]:
     return [program for program in programs if program.name != information["CFBundleExecutable"]]
 
 
-def sign_application(application: Path, identity: str, entitlements: dict, extension_entitlements: Path, scratch: Path) -> None:
+def program_signing_arguments(program: Path, program_entitlements: Path) -> list[str]:
+    entitlements = program_entitlements / f"{program.name}.entitlements"
+    return ["--entitlements", str(entitlements), str(program)] if entitlements.exists() else [str(program)]
+
+
+def sign_application(application: Path, identity: str, entitlements: dict, checkout: Path, scratch: Path) -> None:
     hardened = ["codesign", "--force", "--options", "runtime", "--timestamp", "--sign", identity]
     for program in bundled_programs(application):
-        run(hardened + [str(program)], scratch)
+        run(hardened + program_signing_arguments(program, checkout / PROGRAM_ENTITLEMENTS), scratch)
+    extension_entitlements = checkout / EXTENSION_ENTITLEMENTS
     for extension in sorted((application / "Contents/PlugIns").glob("*.appex")):
         run(hardened + ["--entitlements", str(extension_entitlements), str(extension)], scratch)
     entitlements_path = scratch / "application.entitlements"
@@ -185,7 +195,7 @@ def ship(arguments: argparse.Namespace, scratch: Path) -> list[Path]:
             identity = signing_identity(entitlements[TEAM_KEY], keychain, scratch)
             application = build_application(checkout, arguments.version, profile, environment)
             say(f"built {arguments.version}")
-            sign_application(application, identity, entitlements, checkout / EXTENSION_ENTITLEMENTS, scratch)
+            sign_application(application, identity, entitlements, checkout, scratch)
             refuse_an_application_signed_with_less(application, entitlements, scratch)
             kept = kept_application(application, scratch)
             image = signed_disk_image(application, checkout / DISK_IMAGE_BACKGROUND, arguments.version, identity, scratch)

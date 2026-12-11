@@ -1,6 +1,6 @@
 ## Default Permission
 
-Lets the web app hold this computer's desktop-control switch and run the agent-desktop commands it allows, once the person has agreed in a native dialog
+Lets the web app hold this computer's desktop-control switch, run the agent-desktop commands it allows and hand browser work to the browser station, once the person has agreed in a native dialog
 
 #### This default permission set includes the following:
 
@@ -9,6 +9,7 @@ Lets the web app hold this computer's desktop-control switch and run the agent-d
 - `allow-ask-once`
 - `allow-disallow`
 - `allow-run`
+- `allow-answer`
 - `allow-open-permission-guide`
 
 ## Permission Table
@@ -42,6 +43,32 @@ Enables the allow command without any pre-configured scope.
 <td>
 
 Denies the allow command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`desktop-control:allow-answer`
+
+</td>
+<td>
+
+Enables the answer command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`desktop-control:deny-answer`
+
+</td>
+<td>
+
+Denies the answer command without any pre-configured scope.
 
 </td>
 </tr>

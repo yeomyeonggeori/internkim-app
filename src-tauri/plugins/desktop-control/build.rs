@@ -4,6 +4,7 @@ const COMMANDS: &[&str] = &[
     "ask_once",
     "disallow",
     "run",
+    "answer",
     "open_permission_guide",
 ];
 

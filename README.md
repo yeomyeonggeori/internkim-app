@@ -24,8 +24,10 @@ cargo tauri build --target aarch64-apple-darwin --bundles app --no-sign
 android/gradlew -p android :attendance-widget:testDebugUnitTest :sender-notification:compileDebugJavaWithJavac
 ```
 
-The Mac build bundles two programs that `tools/prepare-agent-desktop` places
-first. `tools/ship-tauri-ios --help`, `tools/ship-tauri-macos --help`,
+The Mac build bundles agent-desktop and agent-browser, and the browser station
+with the Moli it drives, which `tools/prepare-agent-desktop` places first. The
+station comes from the internkim release `internal/desktop/browser-station-release`
+names. `tools/ship-tauri-ios --help`, `tools/ship-tauri-macos --help`,
 `tools/ship-tauri-android --help` and `tools/ship-testflight --help` say what a
 signed release needs.
 

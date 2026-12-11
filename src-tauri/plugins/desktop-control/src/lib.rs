@@ -1,13 +1,17 @@
+mod capabilities;
 mod commands;
 mod consent;
 #[cfg(target_os = "macos")]
 mod macos_helper;
+mod needed_work;
 mod sidecar;
+mod station;
 mod tray;
 
 use consent::{Consent, Language};
 use serde::Serialize;
 use sidecar::{Answer, Sidecar};
+use station::{Station, StationProgram};
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex, PoisonError},
@@ -15,18 +19,20 @@ use std::{
 };
 use tauri::{
     plugin::{Builder, TauriPlugin},
-    AppHandle, Emitter, Manager, Runtime, State, WebviewWindow,
+    AppHandle, Emitter, Manager, RunEvent, Runtime, State, WebviewWindow,
 };
 
 const CHANGED_EVENT: &str = "desktop-control://changed";
 const RUN_LIMIT: Duration = Duration::from_secs(110);
 const PERMISSIONS_LIMIT: Duration = Duration::from_secs(15);
+const BROWSERS_DIRECTORY: &str = "browsers";
 
 struct DesktopControl {
     consent: Mutex<Consent>,
     turn: tokio::sync::Mutex<()>,
     macos_helper: Arc<tokio::sync::OnceCell<Option<PathBuf>>>,
     local_data_dir: Option<PathBuf>,
+    station: Option<Station>,
 }
 
 impl DesktopControl {
@@ -50,6 +56,7 @@ impl DesktopControl {
 struct ControlState {
     is_allowed: bool,
     permissions: Option<serde_json::Value>,
+    runs: Vec<&'static str>,
 }
 
 #[derive(Serialize, Clone)]
@@ -118,6 +125,16 @@ async fn run(
 }
 
 #[tauri::command]
+async fn answer(
+    control: State<'_, DesktopControl>,
+    needs: String,
+    work: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let is_allowed = control.consent().is_allowed;
+    needed_work::answer(is_allowed, control.station.as_ref(), &needs, &work).await
+}
+
+#[tauri::command]
 async fn open_permission_guide(control: State<'_, DesktopControl>) -> Result<Answer, String> {
     let arguments = vec!["permissions".to_string(), "--guide".to_string()];
     Ok(run_if_allowed(
@@ -161,6 +178,7 @@ async fn state_of<R: Runtime>(app: &AppHandle<R>) -> ControlState {
     ControlState {
         is_allowed,
         permissions,
+        runs: capabilities::announced(control.station.as_ref()),
     }
 }
 
@@ -229,6 +247,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             ask_once,
             disallow,
             run,
+            answer,
             open_permission_guide
         ])
         .setup(|app, _api| {
@@ -248,11 +267,29 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
                 turn: tokio::sync::Mutex::new(()),
                 macos_helper,
                 local_data_dir,
+                station: bundled_station(app),
             });
             show_tray(app, consent);
             Ok(())
         })
+        .on_event(|app, event| {
+            if let RunEvent::Exit = event {
+                stop_station(app);
+            }
+        })
         .build()
+}
+
+fn bundled_station<R: Runtime>(app: &AppHandle<R>) -> Option<Station> {
+    let directory = sidecar::application_directory().ok()?;
+    let browsers = app.path().app_data_dir().ok()?.join(BROWSERS_DIRECTORY);
+    Some(Station::new(StationProgram::bundled(&directory, browsers)))
+}
+
+fn stop_station<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(station) = &app.state::<DesktopControl>().station {
+        tauri::async_runtime::block_on(station.stop());
+    }
 }
 
 async fn resolve_macos_helper(

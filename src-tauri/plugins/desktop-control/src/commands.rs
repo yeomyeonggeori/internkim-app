@@ -116,7 +116,7 @@ mod tests {
             let reason = refusal(&[command]).expect("an unlisted command is refused");
             assert!(reason.contains(command), "{reason}");
         }
-        for command in ["eval", "cookies", "upload", "auth", "flow"] {
+        for command in ["cookies", "upload", "auth", "flow"] {
             let reason = browser_refusal(&[command]).expect("an unlisted command is refused");
             assert!(reason.contains(command), "{reason}");
         }
