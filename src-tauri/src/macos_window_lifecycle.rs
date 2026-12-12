@@ -23,10 +23,14 @@ pub fn show_main_window_on_reopen<R: Runtime>(app: &AppHandle<R>, event: RunEven
     else {
         return;
     };
+    show_main_window(app);
+}
+
+pub fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
     let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
         return;
     };
     if let Err(error) = window.show().and_then(|()| window.set_focus()) {
-        eprintln!("the main window could not be shown again from the dock: {error}");
+        eprintln!("the main window could not be shown: {error}");
     }
 }

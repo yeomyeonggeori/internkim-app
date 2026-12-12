@@ -1,4 +1,6 @@
 #[cfg(target_os = "macos")]
+mod app_update_menu;
+#[cfg(target_os = "macos")]
 mod macos_window_lifecycle;
 mod startup_url;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
@@ -35,6 +37,8 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .menu(app_update_menu::default_menu_with_update_check)
+        .on_menu_event(app_update_menu::check_for_updates_on_click)
         .on_window_event(macos_window_lifecycle::hide_main_window_instead_of_closing);
     #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
     let builder = builder
