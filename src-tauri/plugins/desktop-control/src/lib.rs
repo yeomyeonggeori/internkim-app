@@ -220,6 +220,9 @@ fn stop_and_remember<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
 fn apply<R: Runtime>(app: &AppHandle<R>, consent: Consent) {
     app.state::<DesktopControl>().remember(consent);
     show_tray(app, consent);
+    if !consent.is_allowed {
+        close_browsers(app);
+    }
     if let Err(error) = app.emit(
         CHANGED_EVENT,
         Changed {
@@ -228,6 +231,15 @@ fn apply<R: Runtime>(app: &AppHandle<R>, consent: Consent) {
     ) {
         eprintln!("the window was not told desktop control changed: {error}");
     }
+}
+
+fn close_browsers<R: Runtime>(app: &AppHandle<R>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Some(station) = &app.state::<DesktopControl>().station {
+            station.stop().await;
+        }
+    });
 }
 
 fn show_tray<R: Runtime>(app: &AppHandle<R>, consent: Consent) {
