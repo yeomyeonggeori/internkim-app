@@ -1,3 +1,4 @@
+use crate::visible_cursor::SESSION_VARIABLE;
 use serde::Serialize;
 use std::{
     path::{Path, PathBuf},
@@ -53,13 +54,24 @@ impl Answer {
 #[derive(Clone, Copy)]
 pub struct Sidecar<'a> {
     pub macos_helper: Option<&'a Path>,
+    pub session: Option<&'a str>,
 }
 
 const LONGEST_QUOTED_ERROR: usize = 400;
 const ARGUMENTS_REFUSED: &str = "INVALID_ARGS";
 const USAGE_LIMIT: Duration = Duration::from_secs(10);
 
-impl Sidecar<'_> {
+impl<'a> Sidecar<'a> {
+    pub fn within<'b>(self, session: Option<&'b str>) -> Sidecar<'b>
+    where
+        'a: 'b,
+    {
+        Sidecar {
+            macos_helper: self.macos_helper,
+            session,
+        }
+    }
+
     pub async fn run(
         self,
         program: &str,
@@ -130,6 +142,9 @@ impl Sidecar<'_> {
         for variable in VARIABLES_NAMING_A_SESSION {
             command.env_remove(variable);
         }
+        if let Some(session) = self.session {
+            command.env(SESSION_VARIABLE, session);
+        }
         command.env("AGENT_BROWSER_SESSION", BROWSER_SESSION);
         command
             .args(arguments)
@@ -147,7 +162,7 @@ impl Sidecar<'_> {
 
 const BROWSER_SESSION: &str = "internkim";
 const VARIABLES_NAMING_A_SESSION: &[&str] = &[
-    "AGENT_DESKTOP_SESSION",
+    SESSION_VARIABLE,
     "AGENT_DESKTOP_AGENT_ID",
     "AGENT_BROWSER_NAMESPACE",
     "AGENT_BROWSER_CONFIG",
