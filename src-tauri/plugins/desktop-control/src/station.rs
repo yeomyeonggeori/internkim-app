@@ -1,13 +1,15 @@
 use serde_json::Value;
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     process::Stdio,
+    sync::{Arc, PoisonError},
     time::Duration,
 };
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, ChildStdout, Command},
-    sync::Mutex,
+    sync::{oneshot, Mutex},
     time::timeout,
 };
 
@@ -64,18 +66,64 @@ impl StationProgram {
     }
 }
 
-type Answers = Lines<BufReader<ChildStdout>>;
+type Waiting = HashMap<String, oneshot::Sender<Value>>;
+
+struct Answers {
+    waiting: std::sync::Mutex<Option<Waiting>>,
+}
+
+impl Answers {
+    fn expecting_none() -> Self {
+        Self {
+            waiting: std::sync::Mutex::new(Some(Waiting::new())),
+        }
+    }
+
+    fn waiting(&self) -> std::sync::MutexGuard<'_, Option<Waiting>> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn expect(&self, request_id: &str) -> Option<oneshot::Receiver<Value>> {
+        let (answered, answer) = oneshot::channel();
+        self.waiting()
+            .as_mut()?
+            .insert(request_id.to_string(), answered);
+        Some(answer)
+    }
+
+    fn give_up(&self, request_id: &str) {
+        if let Some(waiting) = self.waiting().as_mut() {
+            waiting.remove(request_id);
+        }
+    }
+
+    fn settle(&self, answer: Value) {
+        let waiting = request_id_of(&answer)
+            .and_then(|request_id| self.waiting().as_mut()?.remove(request_id));
+        if let Some(answered) = waiting {
+            let _ = answered.send(answer);
+        }
+    }
+
+    fn can_come(&self) -> bool {
+        self.waiting().is_some()
+    }
+
+    fn end(&self) {
+        self.waiting().take();
+    }
+}
 
 struct Process {
     child: Child,
     input: Option<ChildStdin>,
+    answers: Arc<Answers>,
 }
 
 pub struct Station {
     program: StationProgram,
     answer_limit: Duration,
     stop_limit: Duration,
-    turn: Mutex<Option<Answers>>,
     process: Mutex<Option<Process>>,
 }
 
@@ -85,7 +133,6 @@ impl Station {
             program,
             answer_limit: ANSWER_LIMIT,
             stop_limit: STOP_LIMIT,
-            turn: Mutex::new(None),
             process: Mutex::new(None),
         }
     }
@@ -98,41 +145,50 @@ impl Station {
         let Some(request_id) = request_id_of(request) else {
             return Outcome::NotRun(format!("the work names no {REQUEST_ID_FIELD}"));
         };
-        let mut turn = self.turn.lock().await;
-        let is_alive = self.is_alive().await;
-        let mut answers = match turn.take().filter(|_| is_alive) {
-            Some(answers) => answers,
-            None => match self.start().await {
-                Ok(answers) => answers,
-                Err(error) => {
-                    return Outcome::NotRun(format!(
-                        "the browser station could not start on this computer: {error}"
-                    ))
-                }
-            },
+        let (answers, answer) = match self.ask(request_id, request).await {
+            Ok(asked) => asked,
+            Err(reason) => return Outcome::NotRun(reason),
         };
-        if let Err(error) = self.send(request).await {
-            return Outcome::NotRun(format!(
-                "the browser station did not take the request: {error}"
-            ));
-        }
-        match timeout(self.answer_limit, answer_to(&mut answers, request_id)).await {
-            Ok(Ok(answer)) => {
-                *turn = Some(answers);
-                Outcome::Answered(answer)
-            }
-            Ok(Err(reason)) => {
-                self.close_input().await;
-                Outcome::MayHaveRun(reason)
+        match timeout(self.answer_limit, answer).await {
+            Ok(Ok(answer)) => Outcome::Answered(answer),
+            Ok(Err(_)) => {
+                Outcome::MayHaveRun("the browser station ended before it answered".to_string())
             }
             Err(_) => {
-                *turn = Some(answers);
+                answers.give_up(request_id);
                 Outcome::MayHaveRun(format!(
                     "the browser station gave no answer within {} seconds",
                     self.answer_limit.as_secs()
                 ))
             }
         }
+    }
+
+    async fn ask(
+        &self,
+        request_id: &str,
+        request: &Value,
+    ) -> Result<(Arc<Answers>, oneshot::Receiver<Value>), String> {
+        let mut running = self.process.lock().await;
+        if !running.as_mut().is_some_and(Process::is_alive) {
+            *running = Some(self.start().map_err(|error| {
+                format!("the browser station could not start on this computer: {error}")
+            })?);
+        }
+        let not_taken =
+            |reason: String| format!("the browser station did not take the request: {reason}");
+        let process = running
+            .as_mut()
+            .ok_or_else(|| not_taken("it is not running".to_string()))?;
+        let answer = process
+            .answers
+            .expect(request_id)
+            .ok_or_else(|| not_taken("it has ended".to_string()))?;
+        if let Err(error) = process.send(request).await {
+            process.answers.give_up(request_id);
+            return Err(not_taken(error.to_string()));
+        }
+        Ok((Arc::clone(&process.answers), answer))
     }
 
     pub async fn stop(&self) {
@@ -152,57 +208,49 @@ impl Station {
         }
     }
 
-    async fn start(&self) -> std::io::Result<Answers> {
+    fn start(&self) -> std::io::Result<Process> {
         let mut child = self.program.spawn()?;
         let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
             return Err(std::io::Error::other(
                 "the station's input and output were not piped",
             ));
         };
-        *self.process.lock().await = Some(Process {
+        let answers = Arc::new(Answers::expecting_none());
+        tauri::async_runtime::spawn(hand_out(output, Arc::clone(&answers)));
+        Ok(Process {
             child,
             input: Some(input),
-        });
-        Ok(BufReader::new(output).lines())
-    }
-
-    async fn is_alive(&self) -> bool {
-        let mut process = self.process.lock().await;
-        process.as_mut().is_some_and(|process| {
-            process.input.is_some() && matches!(process.child.try_wait(), Ok(None))
+            answers,
         })
-    }
-
-    async fn send(&self, request: &Value) -> std::io::Result<()> {
-        let mut process = self.process.lock().await;
-        let input = process
-            .as_mut()
-            .and_then(|process| process.input.as_mut())
-            .ok_or_else(|| std::io::Error::other("its input is closed"))?;
-        input.write_all(format!("{request}\n").as_bytes()).await
-    }
-
-    async fn close_input(&self) {
-        if let Some(process) = self.process.lock().await.as_mut() {
-            process.input = None;
-        }
     }
 }
 
-async fn answer_to(answers: &mut Answers, request_id: &str) -> Result<Value, String> {
-    loop {
-        let line = answers
-            .next_line()
-            .await
-            .map_err(|error| format!("the browser station's answer could not be read: {error}"))?
-            .ok_or("the browser station ended before it answered")?;
-        let answer: Value = serde_json::from_str(&line).map_err(|error| {
-            format!("the browser station answered a line that is not JSON: {error}")
-        })?;
-        if request_id_of(&answer) == Some(request_id) {
-            return Ok(answer);
+impl Process {
+    fn is_alive(&mut self) -> bool {
+        self.answers.can_come() && matches!(self.child.try_wait(), Ok(None))
+    }
+
+    async fn send(&mut self, request: &Value) -> std::io::Result<()> {
+        let input = self
+            .input
+            .as_mut()
+            .ok_or_else(|| std::io::Error::other("its input is closed"))?;
+        input.write_all(format!("{request}\n").as_bytes()).await
+    }
+}
+
+async fn hand_out(output: ChildStdout, answers: Arc<Answers>) {
+    let mut lines = BufReader::new(output).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        match serde_json::from_str(&line) {
+            Ok(answer) => answers.settle(answer),
+            Err(error) => {
+                eprintln!("the browser station answered a line that is not JSON: {error}");
+                break;
+            }
         }
     }
+    answers.end();
 }
 
 fn request_id_of(document: &Value) -> Option<&str> {
@@ -245,6 +293,8 @@ while IFS= read -r line; do
     *'"die"'*) exit 3 ;;
     *'"linger"'*) sleep 2 ;;
     *'"earlier"'*) echo '{"requestID":"an-earlier-request"}' ;;
+    *'"hold"'*) held="$line"; continue ;;
+    *'"release"'*) printf '%s\n' "$line"; line="$held" ;;
   esac
   printf '%s\n' "$line"
   case "$line" in *'"leave"'*) exit 0 ;; esac
@@ -351,6 +401,25 @@ touch "$here/closed" 2>/dev/null
                 fake.read("arguments"),
                 format!("--state-directory\n{directory}/browsers\n--moli\n{directory}/moli\n--agent-browser\n{directory}/agent-browser\n")
             );
+        });
+    }
+
+    #[test]
+    fn answers_a_request_while_an_earlier_one_still_runs() {
+        block_on(async {
+            let fake = FakeStation::bundled();
+            let station = Arc::new(fake.station());
+            let long = request("request-1", "hold");
+            let aside = request("request-2", "release");
+            let running = {
+                let (station, long) = (Arc::clone(&station), long.clone());
+                tauri::async_runtime::spawn(async move { station.answer(&long).await })
+            };
+            tokio::time::sleep(Duration::from_millis(200)).await;
+
+            assert_eq!(station.answer(&aside).await, Outcome::Answered(aside));
+            assert_eq!(running.await.unwrap(), Outcome::Answered(long));
+            assert_eq!(fake.starts(), 1);
         });
     }
 

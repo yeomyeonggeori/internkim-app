@@ -7,6 +7,7 @@ mod needed_work;
 mod sidecar;
 mod station;
 mod tray;
+mod visible_cursor;
 
 use consent::{Consent, Language};
 use serde::Serialize;
@@ -21,6 +22,7 @@ use tauri::{
     plugin::{Builder, TauriPlugin},
     AppHandle, Emitter, Manager, RunEvent, Runtime, State, WebviewWindow,
 };
+use visible_cursor::VisibleCursor;
 
 const CHANGED_EVENT: &str = "desktop-control://changed";
 const RUN_LIMIT: Duration = Duration::from_secs(110);
@@ -30,6 +32,7 @@ const BROWSERS_DIRECTORY: &str = "browsers";
 struct DesktopControl {
     consent: Mutex<Consent>,
     turn: tokio::sync::Mutex<()>,
+    cursor: VisibleCursor,
     macos_helper: Arc<tokio::sync::OnceCell<Option<PathBuf>>>,
     local_data_dir: Option<PathBuf>,
     station: Option<Station>,
@@ -40,6 +43,14 @@ impl DesktopControl {
         let helper = resolve_macos_helper(&self.macos_helper, self.local_data_dir.clone()).await;
         Sidecar {
             macos_helper: helper.as_deref(),
+            session: None,
+        }
+    }
+
+    async fn let_go(&self) {
+        self.cursor.hide(self.sidecar().await).await;
+        if let Some(station) = &self.station {
+            station.stop().await;
         }
     }
 
@@ -121,7 +132,22 @@ async fn run(
 ) -> Result<Answer, String> {
     let _turn = control.turn.lock().await;
     let program = program.unwrap_or_else(|| commands::DEFAULT_PROGRAM.to_string());
-    Ok(run_if_allowed(&control, &program, arguments, text, RUN_LIMIT).await)
+    let consent = control.consent();
+    let session = if consent.is_allowed {
+        let sidecar = control.sidecar().await;
+        control.cursor.session(sidecar, consent.language).await
+    } else {
+        None
+    };
+    Ok(run_if_allowed(
+        &control,
+        session.as_deref(),
+        &program,
+        arguments,
+        text,
+        RUN_LIMIT,
+    )
+    .await)
 }
 
 #[tauri::command]
@@ -139,6 +165,7 @@ async fn open_permission_guide(control: State<'_, DesktopControl>) -> Result<Ans
     let arguments = vec!["permissions".to_string(), "--guide".to_string()];
     Ok(run_if_allowed(
         &control,
+        None,
         commands::DEFAULT_PROGRAM,
         arguments,
         None,
@@ -149,6 +176,7 @@ async fn open_permission_guide(control: State<'_, DesktopControl>) -> Result<Ans
 
 async fn run_if_allowed(
     control: &DesktopControl,
+    session: Option<&str>,
     program: &str,
     arguments: Vec<String>,
     text: Option<String>,
@@ -163,6 +191,7 @@ async fn run_if_allowed(
     control
         .sidecar()
         .await
+        .within(session)
         .run(program, &arguments, text, limit)
         .await
 }
@@ -188,6 +217,7 @@ async fn permissions_of(control: &DesktopControl) -> Option<serde_json::Value> {
         output: printed, ..
     } = run_if_allowed(
         control,
+        None,
         commands::DEFAULT_PROGRAM,
         arguments,
         None,
@@ -221,7 +251,7 @@ fn apply<R: Runtime>(app: &AppHandle<R>, consent: Consent) {
     app.state::<DesktopControl>().remember(consent);
     show_tray(app, consent);
     if !consent.is_allowed {
-        close_browsers(app);
+        let_go_of_this_computer(app);
     }
     if let Err(error) = app.emit(
         CHANGED_EVENT,
@@ -233,13 +263,9 @@ fn apply<R: Runtime>(app: &AppHandle<R>, consent: Consent) {
     }
 }
 
-fn close_browsers<R: Runtime>(app: &AppHandle<R>) {
+fn let_go_of_this_computer<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if let Some(station) = &app.state::<DesktopControl>().station {
-            station.stop().await;
-        }
-    });
+    tauri::async_runtime::spawn(async move { app.state::<DesktopControl>().let_go().await });
 }
 
 fn show_tray<R: Runtime>(app: &AppHandle<R>, consent: Consent) {
@@ -277,6 +303,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             app.manage(DesktopControl {
                 consent: Mutex::new(consent),
                 turn: tokio::sync::Mutex::new(()),
+                cursor: VisibleCursor::default(),
                 macos_helper,
                 local_data_dir,
                 station: bundled_station(app),
@@ -286,7 +313,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         })
         .on_event(|app, event| {
             if let RunEvent::Exit = event {
-                stop_station(app);
+                tauri::async_runtime::block_on(app.state::<DesktopControl>().let_go());
             }
         })
         .build()
@@ -296,12 +323,6 @@ fn bundled_station<R: Runtime>(app: &AppHandle<R>) -> Option<Station> {
     let directory = sidecar::application_directory().ok()?;
     let browsers = app.path().app_data_dir().ok()?.join(BROWSERS_DIRECTORY);
     Some(Station::new(StationProgram::bundled(&directory, browsers)))
-}
-
-fn stop_station<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(station) = &app.state::<DesktopControl>().station {
-        tauri::async_runtime::block_on(station.stop());
-    }
 }
 
 async fn resolve_macos_helper(
