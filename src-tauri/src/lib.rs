@@ -1,6 +1,8 @@
 #[cfg(target_os = "macos")]
 mod app_update_menu;
 #[cfg(target_os = "macos")]
+mod macos_relaunch;
+#[cfg(target_os = "macos")]
 mod macos_window_lifecycle;
 mod startup_url;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
@@ -61,6 +63,8 @@ pub fn run() {
         .expect("the internkim app could not start");
     app.run(|app_handle, event| {
         startup_url::sync_on_run_event(app_handle, &event);
+        #[cfg(target_os = "macos")]
+        macos_relaunch::relaunch_after_exit(app_handle, &event);
         #[cfg(target_os = "macos")]
         macos_window_lifecycle::show_main_window_on_reopen(app_handle, event);
         #[cfg(not(target_os = "macos"))]
