@@ -10,7 +10,6 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.TimeZone;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -19,6 +18,7 @@ final class AttendanceAPI {
 
     private static final String logTag = "AttendanceWidget";
     private static final int timeoutMillis = 8000;
+    private static final int listedAtMost = 100;
     private static final long dayMillis = 24 * 60 * 60 * 1000L;
 
     final AttendanceWidgetStore.Credential credential;
@@ -35,13 +35,25 @@ final class AttendanceAPI {
         return new AttendanceAPI(context, credential);
     }
 
-    List<AttendanceRow> sinceYesterday(long now, TimeZone timeZone) throws Failure {
+    AttendanceListing sinceYesterday(long now, TimeZone timeZone) throws Failure {
         JSONObject input = new JSONObject();
         try {
-            input.put("from", CompanyClock.day(now - dayMillis, timeZone)).put("to", CompanyClock.day(now, timeZone));
-            return AttendanceJSON.rows(invoke("attendance_list", input).getJSONArray("attendance"));
+            input
+                .put("from", CompanyClock.day(now - dayMillis, timeZone))
+                .put("to", CompanyClock.day(now, timeZone))
+                .put("limit", listedAtMost);
+            return AttendanceJSON.listing(invoke("attendance_list", input));
         } catch (JSONException unreadable) {
             throw unreadableAnswer("attendance_list", unreadable);
+        }
+    }
+
+    @Nullable
+    ActiveLeave activeLeave() throws Failure {
+        try {
+            return ActiveLeave.of(invoke("attendance_current_get", new JSONObject()));
+        } catch (JSONException unreadable) {
+            throw unreadableAnswer("attendance_current_get", unreadable);
         }
     }
 

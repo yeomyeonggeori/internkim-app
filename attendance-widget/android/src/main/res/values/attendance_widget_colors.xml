@@ -1,12 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="attendance_widget_background">#FFFFFF</color>
-    <color name="attendance_widget_text">#000000</color>
-    <color name="attendance_widget_text_secondary">#6E6E73</color>
-    <color name="attendance_widget_text_dimmed">#59000000</color>
-    <color name="attendance_widget_track">#E5E5EA</color>
-    <color name="attendance_widget_button">#E1EEFD</color>
-    <color name="attendance_widget_accent">#007AFF</color>
-    <color name="attendance_widget_on_accent">#FFFFFF</color>
-    <color name="attendance_widget_refusal">#FF3B30</color>
+    <color name="attendance_widget_surface">#FFFFFF</color>
+    <color name="attendance_widget_foreground">#09090B</color>
+    <color name="attendance_widget_foreground_dimmed">#6609090B</color>
+    <color name="attendance_widget_muted">#F4F4F5</color>
+    <color name="attendance_widget_muted_foreground">#71717A</color>
+    <color name="attendance_widget_border">#E4E4E7</color>
+    <color name="attendance_widget_primary">#18181B</color>
+    <color name="attendance_widget_primary_foreground">#FAFAFA</color>
+    <color name="attendance_widget_primary_disabled">#8018181B</color>
+    <color name="attendance_widget_destructive">#DC2626</color>
+    <color name="attendance_widget_leave">#4DDC2626</color>
+    <color name="attendance_ongoing_accent">#18181B</color>
 </resources>

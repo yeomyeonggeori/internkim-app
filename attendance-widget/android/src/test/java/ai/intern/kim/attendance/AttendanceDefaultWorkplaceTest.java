@@ -3,7 +3,6 @@ package ai.intern.kim.attendance;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
-import static org.junit.Assert.assertTrue;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -30,7 +29,11 @@ public class AttendanceDefaultWorkplaceTest {
     public void aCompanyWithNoWorkplaceChoosesNothing() {
         AttendanceDefaultWorkplace choice = AttendanceDefaultWorkplace.of(null, Collections.emptyList());
         assertNull(choice.location);
-        assertNull(choice.goneName);
+    }
+
+    @Test
+    public void aConfiguredNameInACompanyWithNoWorkplaceChoosesNothing() {
+        assertNull(AttendanceDefaultWorkplace.of("Warehouse", Collections.emptyList()).location);
     }
 
     @Test
@@ -39,11 +42,8 @@ public class AttendanceDefaultWorkplaceTest {
     }
 
     @Test
-    public void aWorkplaceTheCompanyNoLongerHasAsksForAChoiceInsteadOfClockingIn() {
-        AttendanceDefaultWorkplace choice = AttendanceDefaultWorkplace.of("Warehouse", both);
-        assertEquals("Warehouse", choice.goneName);
-        assertNull(choice.location);
-        assertTrue(choice.needsChoice());
+    public void aWorkplaceTheCompanyNoLongerHasFallsBackToTheFirstWorkplace() {
+        assertSame(office, AttendanceDefaultWorkplace.of("Warehouse", both).location);
     }
 
     @Test

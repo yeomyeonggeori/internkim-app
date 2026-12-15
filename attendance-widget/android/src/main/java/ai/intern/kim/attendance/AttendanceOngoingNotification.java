@@ -53,10 +53,16 @@ final class AttendanceOngoingNotification {
         String title = location == null
             ? context.getString(R.string.attendance_widget_working)
             : context.getString(R.string.attendance_ongoing_title, location);
+        String text = context.getString(
+            R.string.attendance_widget_time_span,
+            active.clockInTime,
+            context.getString(R.string.attendance_widget_now)
+        );
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, channelID)
             .setSmallIcon(R.drawable.attendance_widget_icon_clock_in)
+            .setColor(context.getColor(R.color.attendance_ongoing_accent))
             .setContentTitle(title)
-            .setContentText(context.getString(R.string.attendance_ongoing_clocked_in, active.clockInTime))
+            .setContentText(text)
             .setWhen(entry.date - today.elapsedMillis(entry.date))
             .setShowWhen(true)
             .setUsesChronometer(true)

@@ -9,22 +9,15 @@ final class AttendanceDefaultWorkplace {
     @Nullable
     final WorkLocation location;
 
-    @Nullable
-    final String goneName;
-
-    private AttendanceDefaultWorkplace(@Nullable WorkLocation location, @Nullable String goneName) {
+    private AttendanceDefaultWorkplace(@Nullable WorkLocation location) {
         this.location = location;
-        this.goneName = goneName;
     }
 
     static AttendanceDefaultWorkplace of(@Nullable String configured, List<WorkLocation> locations) {
-        if (configured == null || configured.isEmpty()) {
-            return new AttendanceDefaultWorkplace(locations.isEmpty() ? null : locations.get(0), null);
-        }
         for (WorkLocation location : locations) {
-            if (location.name.equals(configured)) return new AttendanceDefaultWorkplace(location, null);
+            if (location.name.equals(configured)) return new AttendanceDefaultWorkplace(location);
         }
-        return new AttendanceDefaultWorkplace(null, configured);
+        return new AttendanceDefaultWorkplace(locations.isEmpty() ? null : locations.get(0));
     }
 
     static List<WorkLocation> others(@Nullable WorkLocation chosen, List<WorkLocation> locations) {
@@ -33,9 +26,5 @@ final class AttendanceDefaultWorkplace {
             if (chosen == null || !location.name.equals(chosen.name)) others.add(location);
         }
         return others;
-    }
-
-    boolean needsChoice() {
-        return goneName != null;
     }
 }

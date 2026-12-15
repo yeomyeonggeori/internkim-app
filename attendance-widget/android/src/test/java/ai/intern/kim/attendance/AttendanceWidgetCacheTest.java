@@ -126,6 +126,27 @@ public class AttendanceWidgetCacheTest {
     }
 
     @Test
+    public void theNameAndTheLeaveSurviveBeingWrittenAndReadBack() throws JSONException {
+        AttendanceWidgetCache cache = new AttendanceWidgetCache(alpha, seoulIdentifier);
+        cache.personName = "이샘플";
+        cache.leave = new ActiveLeave(null, "2026-09-23T00:00:00Z", "2026-09-23T09:00:00Z");
+
+        AttendanceWidgetCache read = AttendanceJSON.cache(new JSONObject(AttendanceJSON.of(cache).toString()));
+
+        assertEquals("이샘플", read.personName);
+        assertNull(read.leave.kindName);
+        assertEquals("2026-09-23T09:00:00Z", read.leave.endsAt);
+    }
+
+    @Test
+    public void aListingWithAnEmptyNameCarriesNoName() throws JSONException {
+        AttendanceListing listing = AttendanceJSON.listing(new JSONObject("{\"personName\":\"\",\"attendance\":[]}"));
+
+        assertNull(listing.personName);
+        assertTrue(listing.rows.isEmpty());
+    }
+
+    @Test
     public void appendingReplacesARowTheListAlreadyCarries() {
         List<AttendanceRow> rows = AttendanceWidgetCache.appending(sampleRow, Collections.singletonList(sampleRow));
 

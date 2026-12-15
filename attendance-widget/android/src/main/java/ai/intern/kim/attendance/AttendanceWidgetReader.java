@@ -1,12 +1,16 @@
 package ai.intern.kim.attendance;
 
 import android.content.Context;
+import android.util.Log;
+import androidx.annotation.Nullable;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TimeZone;
 
 final class AttendanceWidgetReader {
+
+    private static final String logTag = "AttendanceWidget";
 
     private AttendanceWidgetReader() {}
 
@@ -20,6 +24,7 @@ final class AttendanceWidgetReader {
             }
             boolean drawsTap = AttendanceWidgetCache.drawsTapFromCache(cache.tappedAt, now);
             boolean isStale = false;
+            TimeZone zone = TimeZone.getDefault();
 
             CompanySettings settings;
             if (cache.settings != null && AttendanceWidgetCache.settingsAreFresh(cache.settingsFetchedAt, now)) {
@@ -35,7 +40,6 @@ final class AttendanceWidgetReader {
                 });
                 settings = fetched;
             }
-            TimeZone zone = TimeZone.getDefault();
 
             List<AttendanceRow> rows = AttendanceWidgetCache.rowsShown(
                 cache.rows,
@@ -44,21 +48,38 @@ final class AttendanceWidgetReader {
                 drawsTap && cache.rowsListedAt != null,
                 now
             );
+            String personName = cache.personName;
+            ActiveLeave leave = cache.leave;
             if (rows != null) {
                 isStale = isStale || cache.rowsTrustedUntil == null || now >= cache.rowsTrustedUntil;
             } else {
-                List<AttendanceRow> listed = api.sinceYesterday(now, zone);
+                AttendanceListing listed = api.sinceYesterday(now, zone);
+                ActiveLeave answered = activeLeave(api, cache.leave);
                 AttendanceWidgetCacheStore.amend(context, origin, held -> {
-                    held.rows = listed;
+                    held.rows = listed.rows;
                     held.rowsListedAt = now;
+                    held.personName = listed.personName;
+                    held.leave = answered;
                 });
-                rows = listed;
+                rows = listed.rows;
+                personName = listed.personName;
+                leave = answered;
             }
 
             AttendanceToday today = AttendanceToday.of(rows, now, zone);
-            return new AttendanceWidgetEntry(now, today, settings.workLocations, zone, null, isStale);
+            return new AttendanceWidgetEntry(now, today, settings.workLocations, zone, null, isStale, leave, personName);
         } catch (AttendanceAPI.Failure failure) {
             return AttendanceWidgetEntry.failed(now, failure.getMessage(), failure.getCause() instanceof IOException);
+        }
+    }
+
+    @Nullable
+    private static ActiveLeave activeLeave(AttendanceAPI api, @Nullable ActiveLeave held) {
+        try {
+            return api.activeLeave();
+        } catch (AttendanceAPI.Failure failure) {
+            Log.w(logTag, "the active leave could not be read, so the widget keeps the last one it knew", failure);
+            return held;
         }
     }
 
@@ -68,6 +89,6 @@ final class AttendanceWidgetReader {
         List<AttendanceRow> rows = new ArrayList<>(cache.rows);
         if (cache.pending != null) rows.add(cache.pending);
         AttendanceToday today = AttendanceToday.of(rows, now, zone);
-        return new AttendanceWidgetEntry(now, today, settings.workLocations, zone, null, false);
+        return new AttendanceWidgetEntry(now, today, settings.workLocations, zone, null, false, cache.leave, cache.personName);
     }
 }

@@ -40,6 +40,21 @@ final class AttendanceJSON {
         return array;
     }
 
+    static AttendanceListing listing(JSONObject object) throws JSONException {
+        String personName = optionalString(object, "personName");
+        return new AttendanceListing(
+            rows(object.getJSONArray("attendance")),
+            personName == null || personName.isEmpty() ? null : personName
+        );
+    }
+
+    static JSONObject of(ActiveLeave leave) throws JSONException {
+        return new JSONObject()
+            .put("kindName", leave.kindName == null ? JSONObject.NULL : leave.kindName)
+            .put("startsAt", leave.startsAt)
+            .put("endsAt", leave.endsAt);
+    }
+
     static CompanySettings settings(JSONObject object) throws JSONException {
         JSONArray listed = object.getJSONArray("workLocations");
         List<WorkLocation> locations = new ArrayList<>();
@@ -89,6 +104,9 @@ final class AttendanceJSON {
         cache.pending = pending == null ? null : row(pending);
         cache.rowsListedAt = optionalMoment(object, "rowsListedAt");
         cache.tappedAt = optionalMoment(object, "tappedAt");
+        cache.personName = optionalString(object, "personName");
+        JSONObject leave = object.optJSONObject("leave");
+        cache.leave = leave == null ? null : ActiveLeave.of(new JSONObject().put("activeLeave", leave));
         return cache;
     }
 
@@ -101,6 +119,8 @@ final class AttendanceJSON {
         object.putOpt("rowsListedAt", cache.rowsListedAt);
         object.putOpt("tappedAt", cache.tappedAt);
         object.putOpt("timeZone", cache.timeZone);
+        object.putOpt("personName", cache.personName);
+        if (cache.leave != null) object.put("leave", of(cache.leave));
         return object;
     }
 
