@@ -20,11 +20,16 @@ final class AttendanceDefaultWorkplaceTests: XCTestCase {
         XCTAssertEqual(AttendanceDefaultWorkplace.of(configured: "Home", among: [office, home]), .chosen(home))
     }
 
-    func testAWorkplaceTheCompanyNoLongerHasAsksForAChoiceInsteadOfClockingIn() {
+    func testAWorkplaceTheCompanyNoLongerHasFallsBackToTheFirstWorkplace() {
         let choice = AttendanceDefaultWorkplace.of(configured: "Warehouse", among: [office, home])
-        XCTAssertEqual(choice, .gone("Warehouse"))
+        XCTAssertEqual(choice, .chosen(office))
+        XCTAssertEqual(choice.location, office)
+    }
+
+    func testAWorkplaceTheCompanyNoLongerHasWithNoWorkplaceLeftChoosesNothing() {
+        let choice = AttendanceDefaultWorkplace.of(configured: "Warehouse", among: [])
+        XCTAssertEqual(choice, AttendanceDefaultWorkplace.none)
         XCTAssertNil(choice.location)
-        XCTAssertTrue(choice.needsChoice)
     }
 
     func testTheOtherWorkplacesLeaveOutWhicheverIsDefault() {

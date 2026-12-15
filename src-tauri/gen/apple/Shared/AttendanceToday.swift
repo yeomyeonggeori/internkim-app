@@ -59,7 +59,10 @@ struct AttendanceToday: Equatable {
     }
 
     static func of(rows: [AttendanceRow], now: Date, in timeZone: TimeZone) -> AttendanceToday {
-        let today = CompanyClock.day(of: now, in: timeZone)
+        of(rows: rows, on: CompanyClock.day(of: now, in: timeZone), now: now, in: timeZone)
+    }
+
+    static func of(rows: [AttendanceRow], on today: String, now: Date, in timeZone: TimeZone) -> AttendanceToday {
         let ordered = rows.sorted { $0.occurredAt < $1.occurredAt }.compactMap { PlacedRow($0, in: timeZone) }
         var segments: [AttendanceSegment] = []
         var open: PlacedRow?
