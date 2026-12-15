@@ -8,7 +8,7 @@
         android:fillColor="#00000000"
         android:pathData="M3,12h12 M11,7l5,5 -5,5 M20,5v14"
         android:strokeWidth="2.2"
-        android:strokeColor="@color/attendance_widget_on_accent"
+        android:strokeColor="@color/attendance_widget_foreground"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
 </vector>

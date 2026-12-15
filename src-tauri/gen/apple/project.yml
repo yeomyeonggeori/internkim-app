@@ -191,6 +191,12 @@ targets:
       - path: Shared/AttendanceDefaultWorkplace.swift
       - path: Shared/AttendanceActivityAttributes.swift
       - path: Shared/AttendanceWidgetCache.swift
+      - path: Shared/AttendanceWeek.swift
+      - path: Shared/AttendanceWorkPolicy.swift
+      - path: Shared/AttendanceLeave.swift
+      - path: Shared/AttendanceColorMix.swift
+      - path: Shared/AttendanceLocationOffer.swift
+      - path: Shared/AttendanceDurationFormat.swift
       - path: AttendanceWidget/AttendanceWorkplaceEntity.swift
       - path: ../../../tests/fixtures/attendance-today-cases.json
         buildPhase: resources

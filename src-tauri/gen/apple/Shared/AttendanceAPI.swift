@@ -9,6 +9,7 @@ struct AttendanceRow: Codable {
 
 struct AttendanceList: Decodable {
     let serverTime: String
+    let personName: String?
     let attendance: [AttendanceRow]
 }
 
@@ -47,6 +48,8 @@ enum AttendanceAPIFailure: LocalizedError {
 }
 
 struct AttendanceAPI {
+    private static let listLimit = 100
+
     let credential: AttendanceWidgetCredential
 
     static func held() throws -> AttendanceAPI {
@@ -54,12 +57,20 @@ struct AttendanceAPI {
         return AttendanceAPI(credential: credential)
     }
 
-    func since(yesterdayOf now: Date, in timeZone: TimeZone) async throws -> AttendanceList {
-        let yesterday = now.addingTimeInterval(-24 * 60 * 60)
-        return try await invoke("attendance_list", input: [
-            "from": CompanyClock.day(of: yesterday, in: timeZone),
-            "to": CompanyClock.day(of: now, in: timeZone)
+    func listed(from firstDay: String, to lastDay: String) async throws -> AttendanceList {
+        try await invoke("attendance_list", input: [
+            "from": firstDay,
+            "to": lastDay,
+            "limit": Self.listLimit
         ])
+    }
+
+    func current() async throws -> AttendanceCurrent {
+        try await invoke("attendance_current_get", input: [:])
+    }
+
+    func workPolicy() async throws -> AttendanceWorkPolicy {
+        try await invoke("attendance_work_policy_get", input: [:])
     }
 
     func settings() async throws -> CompanySettings {

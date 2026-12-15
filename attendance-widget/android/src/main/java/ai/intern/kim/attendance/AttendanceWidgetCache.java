@@ -36,6 +36,12 @@ final class AttendanceWidgetCache {
     @Nullable
     Long tappedAt;
 
+    @Nullable
+    String personName;
+
+    @Nullable
+    ActiveLeave leave;
+
     AttendanceWidgetCache(String origin, @Nullable String timeZone) {
         this.origin = origin;
         this.timeZone = timeZone;

@@ -18,13 +18,21 @@ final class AttendanceWidgetEntry {
 
     final boolean isStale;
 
+    @Nullable
+    final ActiveLeave leave;
+
+    @Nullable
+    final String personName;
+
     AttendanceWidgetEntry(
         long date,
         AttendanceToday today,
         List<WorkLocation> locations,
         TimeZone timeZone,
         @Nullable String failure,
-        boolean isStale
+        boolean isStale,
+        @Nullable ActiveLeave leave,
+        @Nullable String personName
     ) {
         this.date = date;
         this.today = today;
@@ -32,13 +40,28 @@ final class AttendanceWidgetEntry {
         this.timeZone = timeZone;
         this.failure = failure;
         this.isStale = isStale;
+        this.leave = leave;
+        this.personName = personName;
     }
 
     static AttendanceWidgetEntry failed(long date, String failure, boolean isRetriedSoon) {
-        return new AttendanceWidgetEntry(date, AttendanceToday.nothing(), new ArrayList<>(), TimeZone.getDefault(), failure, isRetriedSoon);
+        return new AttendanceWidgetEntry(
+            date,
+            AttendanceToday.nothing(),
+            new ArrayList<>(),
+            TimeZone.getDefault(),
+            failure,
+            isRetriedSoon,
+            null,
+            null
+        );
     }
 
     String currentTime() {
         return CompanyClock.time(date, timeZone);
+    }
+
+    boolean isOnLeave() {
+        return leave != null && !today.isWorking() && leave.isActive(date);
     }
 }

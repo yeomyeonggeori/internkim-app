@@ -22,6 +22,6 @@ struct AttendanceWidget: Widget {
         }
         .configurationDisplayName("Attendance")
         .description("See today's hours, and clock in and out with a tap.")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }

@@ -15,6 +15,10 @@ struct AttendanceWidgetCache: Codable {
     var rowsListedAt: Date? = nil
     var tappedAt: Date? = nil
     var timeZone: String? = nil
+    var personName: String? = nil
+    var activeLeave: AttendanceActiveLeave? = nil
+    var weeklyTarget: AttendanceWeeklyTarget? = nil
+    var workPolicyFetchedAt: Date? = nil
 
     private static let key = "widget.attendanceCache"
 

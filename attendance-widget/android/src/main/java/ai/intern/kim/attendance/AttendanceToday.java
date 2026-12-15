@@ -70,6 +70,11 @@ final class AttendanceToday {
         return (int) Math.round(elapsedMillis(now) / (double) millisPerMinute);
     }
 
+    static int segmentMinutes(Segment segment, long now) {
+        if (!segment.isOpen) return segment.workedMinutes;
+        return (int) Math.round(Math.max(0, now - segment.clockInAt) / (double) millisPerMinute);
+    }
+
     List<Bar> bars(String currentTime) {
         List<Bar> bars = new ArrayList<>();
         for (Segment segment : segments) {

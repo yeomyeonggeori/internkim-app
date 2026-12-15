@@ -36,7 +36,7 @@ final class AttendanceWidgetRefresh {
         }
         String refusal = AttendanceRefusal.recent(context, now);
         Long choiceCloses = AttendanceLocationChoice.closes(context, now);
-        boolean isChoosingLocation = choiceCloses != null && !entry.today.isWorking();
+        boolean isChoosingLocation = choiceCloses != null;
 
         for (int widgetID : widgetIDs) {
             List<AttendanceWidgetSize> sizes = AttendanceWidgetSize.of(manager.getAppWidgetOptions(widgetID));

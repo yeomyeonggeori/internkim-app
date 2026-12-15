@@ -1,48 +1,5 @@
 import WidgetKit
 
-struct AttendanceEntry: TimelineEntry {
-    let date: Date
-    let today: AttendanceToday
-    let locations: [WorkLocation]
-    let configuredWorkplace: String?
-    let timeZone: TimeZone
-    let failure: String?
-    var refusal: String?
-    var isChoosingLocation = false
-
-    var workedMinutes: Int {
-        today.elapsedMinutes(at: date)
-    }
-
-    var currentTime: String {
-        CompanyClock.time(of: date, in: timeZone)
-    }
-
-    func at(_ moment: Date, refusal: String? = nil, isChoosingLocation: Bool = false) -> AttendanceEntry {
-        AttendanceEntry(
-            date: moment,
-            today: today,
-            locations: locations,
-            configuredWorkplace: configuredWorkplace,
-            timeZone: timeZone,
-            failure: failure,
-            refusal: refusal,
-            isChoosingLocation: isChoosingLocation
-        )
-    }
-
-    static func nothingYet(_ date: Date = Date()) -> AttendanceEntry {
-        AttendanceEntry(
-            date: date,
-            today: AttendanceToday(),
-            locations: [],
-            configuredWorkplace: nil,
-            timeZone: .current,
-            failure: nil
-        )
-    }
-}
-
 struct AttendanceProvider: AppIntentTimelineProvider {
     private static let minutesDrawnAhead = 4 * 60
     private static let retryAfterFailure: TimeInterval = 30 * 60
@@ -67,13 +24,25 @@ struct AttendanceProvider: AppIntentTimelineProvider {
     }
 
     private func entries(of read: AttendanceEntry, at now: Date) -> ([AttendanceEntry], Date) {
+        let (drawn, refreshAt) = dayEntries(of: read, at: now)
+        guard let closing = AttendanceLocationChoice.closes(after: now) else {
+            return (drawn, refreshAt)
+        }
+        let leaveChanges = leaveMoments(of: read, after: now, before: closing).map { read.at($0) }
+        let afterClosing = drawn.filter { $0.date > closing }
+        return ([read.at(now, isChoosingLocation: true)] + leaveChanges + [read.at(closing)] + afterClosing, refreshAt)
+    }
+
+    private func leaveMoments(of read: AttendanceEntry, after now: Date, before limit: Date) -> [Date] {
+        guard !read.today.isWorking, let leave = read.activeLeave else { return [] }
+        return leave.boundaries(after: now, before: limit)
+    }
+
+    private func dayEntries(of read: AttendanceEntry, at now: Date) -> ([AttendanceEntry], Date) {
         let minutesLeftToday = AttendanceToday.minutesLeftInDay(after: read.currentTime)
         let idleUntil = read.failure == nil
             ? now.addingTimeInterval(TimeInterval(minutesLeftToday * 60))
             : now.addingTimeInterval(Self.retryAfterFailure)
-        if !read.today.isWorking, let closing = AttendanceLocationChoice.closes(after: now) {
-            return ([read.at(now, isChoosingLocation: true), read.at(closing)], idleUntil)
-        }
 
         var entries: [AttendanceEntry] = []
         if let refusal = AttendanceRefusal.recent(at: now) {
@@ -84,7 +53,8 @@ struct AttendanceProvider: AppIntentTimelineProvider {
         }
 
         guard read.today.isWorking else {
-            return (entries, idleUntil)
+            let leaveChanges = leaveMoments(of: read, after: now, before: idleUntil).map { read.at($0) }
+            return ((entries + leaveChanges).sorted { $0.date < $1.date }, idleUntil)
         }
         let minutesAhead = min(Self.minutesDrawnAhead, minutesLeftToday)
         for minute in stride(from: 1, to: minutesAhead, by: 1) {
@@ -128,22 +98,40 @@ struct AttendanceProvider: AppIntentTimelineProvider {
                 rows = shown
                 isStale = isStale || cache.rowsTrustedUntil.map { now >= $0 } ?? true
             } else {
-                let listed = try await api.since(yesterdayOf: now, in: zone).attendance
+                async let leaveRead = AttendanceLeaveAndTargetReader.activeLeave(api: api, keeping: cache.activeLeave)
+                let listed = try await api.listed(
+                    from: AttendanceWeek.listedFrom(now: now, in: zone),
+                    to: CompanyClock.day(of: now, in: zone)
+                )
+                let leave = await leaveRead
                 AttendanceWidgetCache.amend(origin: origin) {
-                    $0.rows = listed
+                    $0.rows = listed.attendance
                     $0.rowsListedAt = now
+                    $0.personName = listed.personName
+                    $0.activeLeave = leave
                 }
-                rows = listed
+                rows = listed.attendance
             }
+            let weeklyTarget = await AttendanceLeaveAndTargetReader.weeklyTarget(
+                api: api,
+                cache: cache,
+                drawsTap: drawsTap,
+                now: now,
+                in: zone
+            )
+            let refreshed = AttendanceWidgetCache.held(origin: origin)
 
-            let today = AttendanceToday.of(rows: rows, now: now, in: zone)
             let entry = AttendanceEntry(
                 date: now,
-                today: today,
+                today: AttendanceToday.of(rows: rows, now: now, in: zone),
                 locations: settings.workLocations,
                 configuredWorkplace: chosen,
                 timeZone: zone,
-                failure: nil
+                failure: nil,
+                personName: refreshed.personName,
+                activeLeave: refreshed.activeLeave,
+                weekEarlierMinutes: AttendanceWeek.earlierDaysMinutes(rows: rows, now: now, in: zone),
+                weeklyTarget: weeklyTarget
             )
             return (entry, isStale)
         } catch {

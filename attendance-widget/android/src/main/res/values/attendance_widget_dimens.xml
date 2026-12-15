@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="attendance_widget_radius">20dp</dimen>
-    <dimen name="attendance_widget_inner_radius">12dp</dimen>
+    <dimen name="attendance_widget_radius">16dp</dimen>
+    <dimen name="attendance_widget_button_radius">8dp</dimen>
+    <dimen name="attendance_widget_badge_radius">6dp</dimen>
 </resources>

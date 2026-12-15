@@ -1,32 +1,39 @@
 import SwiftUI
 
-@available(iOS 17.0, *)
 struct AttendanceLocationPicker: View {
     let locations: [WorkLocation]
+    let isMoving: Bool
+    let palette: AttendancePalette
 
     private static let shown = 6
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Where are you clocking in?")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+                Group {
+                    if isMoving {
+                        Text("Where are you moving to?")
+                    } else {
+                        Text("Where are you clocking in?")
+                    }
+                }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(palette.mutedForeground)
                 Spacer(minLength: 0)
                 Button(intent: HideLocationsIntent()) {
-                    Label("Back", systemImage: "chevron.left").font(.caption)
+                    Label("Back", systemImage: "chevron.left").font(.system(size: 12))
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(palette.mutedForeground)
             }
             Grid(horizontalSpacing: 6, verticalSpacing: 6) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     GridRow {
                         ForEach(row, id: \.name) { location in
                             Button(intent: ClockInIntent(location: location.name)) {
-                                name(of: location).frame(maxWidth: .infinity)
+                                name(of: location)
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.plain)
                         }
                         ForEach(row.count..<perRow, id: \.self) { _ in
                             Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
@@ -55,10 +62,14 @@ struct AttendanceLocationPicker: View {
 
     private func name(of location: WorkLocation) -> some View {
         HStack(spacing: 6) {
-            Circle()
-                .fill(Color(hex: location.color) ?? .secondary)
-                .frame(width: 7, height: 7)
+            AttendanceColorMarker(color: palette.locationColor(location))
             Text(location.name).lineLimit(1)
         }
+        .font(.system(size: 14, weight: .medium))
+        .foregroundStyle(palette.foreground)
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, minHeight: 34)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(palette.border, lineWidth: 1))
     }
 }
