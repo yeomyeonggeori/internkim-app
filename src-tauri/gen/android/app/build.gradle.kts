@@ -96,6 +96,7 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.lifecycle:lifecycle-process:2.10.0")
+    implementation("com.android.billingclient:billing-ktx:9.1.0")
     implementation(project(":attendance-widget"))
     implementation(project(":sender-notification"))
     implementation("com.google.firebase:firebase-messaging:${project.extra["firebaseMessagingVersion"]}")
