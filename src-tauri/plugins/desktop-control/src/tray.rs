@@ -1,4 +1,4 @@
-use crate::consent::{Language, Wording};
+use crate::consent::Language;
 use tauri::{
     image::Image,
     include_image,
@@ -15,7 +15,7 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::Result
     if app.tray_by_id(TRAY_ID).is_some() {
         return Ok(());
     }
-    let wording = Wording::of(language);
+    let wording = TrayWording::of(language);
     let stop = MenuItem::with_id(app, STOP_ITEM_ID, wording.stop, true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&stop])?;
     TrayIconBuilder::with_id(TRAY_ID)
@@ -30,6 +30,26 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, language: Language) -> tauri::Result
         })
         .build(app)?;
     Ok(())
+}
+
+struct TrayWording {
+    stop: &'static str,
+    tooltip: &'static str,
+}
+
+impl TrayWording {
+    fn of(language: Language) -> Self {
+        match language {
+            Language::Ko => Self {
+                stop: "김인턴이 이 컴퓨터를 쓰지 않게 하기",
+                tooltip: "김인턴이 이 컴퓨터를 쓸 수 있습니다",
+            },
+            Language::En => Self {
+                stop: "Stop letting internkim use this computer",
+                tooltip: "internkim can use this computer",
+            },
+        }
+    }
 }
 
 pub fn hide<R: Runtime>(app: &AppHandle<R>) {
