@@ -1,6 +1,8 @@
 package ai.intern.kim.attendance
 
 import android.app.Activity
+import android.content.Intent
+import android.provider.Settings
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -35,6 +37,14 @@ class AttendanceWidgetPlugin(private val activity: Activity) : Plugin(activity) 
   @Command
   fun forget(invoke: Invoke) {
     AttendanceWidgetHandoff.forget(activity)
+    invoke.resolve()
+  }
+
+  @Command
+  fun openSettings(invoke: Invoke) {
+    val notificationSettings = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+      .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+    activity.startActivity(notificationSettings)
     invoke.resolve()
   }
 }
