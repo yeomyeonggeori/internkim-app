@@ -1,6 +1,6 @@
 ## Default Permission
 
-Lets the web app hand the attendance widget its token, and see whether iOS lets it refresh in the background
+Lets the web app hand the attendance widget its token, see whether iOS lets it refresh in the background, and open this app's settings
 
 #### This default permission set includes the following:
 

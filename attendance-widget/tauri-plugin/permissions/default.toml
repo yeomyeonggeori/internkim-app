@@ -1,5 +1,5 @@
 [default]
-description = "Lets the web app hand the attendance widget its token, and see whether iOS lets it refresh in the background"
+description = "Lets the web app hand the attendance widget its token, see whether iOS lets it refresh in the background, and open this app's settings"
 permissions = [
     "allow-install",
     "allow-supply",
