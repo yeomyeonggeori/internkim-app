@@ -24,7 +24,11 @@ class PurchaseFlow(private val activity: Activity, private val billing: PlayBill
     val details = productDetails(client, listOf(productID)).firstOrNull()
       ?: throw BillingFailure("Google Play has no product $productID")
     val offer = chosenOffer(details) ?: throw BillingFailure("Google Play lists no offer for $productID")
-    val parameters = flowParameters(details, offer, accountToken, replacedSubscription(client, details))
+    val subscriptions = openSubscriptions(client, details)
+    if (subscriptions.any { owned -> productID in owned.products && !wasBoughtFor(owned, accountToken) }) {
+      return outcomeAnswer("held_by_another_company", null)
+    }
+    val parameters = flowParameters(details, offer, accountToken, replacedSubscription(subscriptions, productID, accountToken))
     val update = billing.awaitNextUpdate()
     val launched = client.launchBillingFlow(activity, parameters)
     if (launched.responseCode != BillingResponseCode.OK) {
@@ -35,16 +39,20 @@ class PurchaseFlow(private val activity: Activity, private val billing: PlayBill
     return outcome(productID, settled.result, settled.purchases)
   }
 
-  private suspend fun replacedSubscription(client: BillingClient, details: ProductDetails): ReplacedSubscription? {
+  private suspend fun openSubscriptions(client: BillingClient, details: ProductDetails): List<Purchase> {
     if (details.productType != ProductType.SUBS) {
-      return null
+      return emptyList()
     }
-    for (owned in ownedPurchases(client, ProductType.SUBS)) {
-      if (owned.purchaseState != PurchaseState.PURCHASED) {
-        continue
-      }
+    return ownedPurchases(client, ProductType.SUBS).filter { owned -> owned.purchaseState == PurchaseState.PURCHASED }
+  }
+
+  private fun wasBoughtFor(owned: Purchase, accountToken: String): Boolean =
+    owned.accountIdentifiers?.obfuscatedAccountId.equals(accountToken, ignoreCase = true)
+
+  private fun replacedSubscription(subscriptions: List<Purchase>, productID: String, accountToken: String): ReplacedSubscription? {
+    for (owned in subscriptions.filter { subscription -> wasBoughtFor(subscription, accountToken) }) {
       val seatProduct = owned.products.firstOrNull { product ->
-        product.startsWith(SEAT_SUBSCRIPTION_PREFIX) && product != details.productId
+        product.startsWith(SEAT_SUBSCRIPTION_PREFIX) && product != productID
       } ?: continue
       return ReplacedSubscription(seatProduct, owned.purchaseToken)
     }
