@@ -6,6 +6,7 @@ mod macos_helper;
 mod needed_work;
 mod sidecar;
 mod station;
+#[cfg(not(target_os = "macos"))]
 mod tray;
 mod visible_cursor;
 
@@ -24,7 +25,7 @@ use tauri::{
 };
 use visible_cursor::VisibleCursor;
 
-const CHANGED_EVENT: &str = "desktop-control://changed";
+pub const CHANGED_EVENT: &str = "desktop-control://changed";
 const RUN_LIMIT: Duration = Duration::from_secs(110);
 const PERMISSIONS_LIMIT: Duration = Duration::from_secs(15);
 const BROWSERS_DIRECTORY: &str = "browsers";
@@ -230,7 +231,22 @@ async fn permissions_of(control: &DesktopControl) -> Option<serde_json::Value> {
     serde_json::from_str(printed.trim()).ok()
 }
 
-fn stop<R: Runtime>(app: &AppHandle<R>) {
+pub fn is_allowed<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<DesktopControl>()
+        .is_some_and(|control| control.consent().is_allowed)
+}
+
+pub fn ask<R: Runtime>(app: &AppHandle<R>, window: WebviewWindow<R>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let language = app.state::<DesktopControl>().consent().language;
+        if let Err(error) = ask_and_remember(&app, &window, language).await {
+            eprintln!("desktop control was decided but not saved: {error}");
+        }
+    });
+}
+
+pub fn stop<R: Runtime>(app: &AppHandle<R>) {
     if let Err(error) = stop_and_remember(app) {
         eprintln!("desktop control stopped for this session but was not saved: {error}");
     }
@@ -268,6 +284,10 @@ fn let_go_of_this_computer<R: Runtime>(app: &AppHandle<R>) {
     tauri::async_runtime::spawn(async move { app.state::<DesktopControl>().let_go().await });
 }
 
+#[cfg(target_os = "macos")]
+fn show_tray<R: Runtime>(_app: &AppHandle<R>, _consent: Consent) {}
+
+#[cfg(not(target_os = "macos"))]
 fn show_tray<R: Runtime>(app: &AppHandle<R>, consent: Consent) {
     if !consent.is_allowed {
         return tray::hide(app);

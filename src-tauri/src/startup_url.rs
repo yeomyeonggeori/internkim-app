@@ -118,6 +118,39 @@ pub fn sync_on_run_event<R: Runtime>(app: &AppHandle<R>, event: &RunEvent) {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub fn company_page_url<R: Runtime>(app: &AppHandle<R>, route: &str) -> Option<Url> {
+    company_page(current_company_slug(app).as_deref(), route)
+}
+
+#[cfg(target_os = "macos")]
+fn current_company_slug<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    let shown = app
+        .get_webview_window(MAIN_WINDOW_LABEL)
+        .and_then(|window| window.url().ok())
+        .and_then(|url| match classify_url(&url, false) {
+            UrlAction::Remember(slug) => Some(slug),
+            _ => None,
+        });
+    shown.or_else(|| {
+        let memory = app.try_state::<LastCompanyMemory>()?;
+        let saved = memory
+            .saved
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        saved.clone()
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn company_page(slug: Option<&str>, route: &str) -> Option<Url> {
+    let path = match slug.filter(|candidate| is_company_slug(candidate)) {
+        Some(slug) => format!("{slug}/{route}/"),
+        None => format!("{route}/"),
+    };
+    Url::parse(&format!("https://{APP_HOST}/{path}")).ok()
+}
+
 fn sync_current_url<R: Runtime>(app: &AppHandle<R>) {
     let Some(webview) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
         return;
@@ -250,6 +283,23 @@ mod tests {
         assert!(resolve_startup_url(&default, Some("../evil")).is_none());
         assert!(resolve_startup_url(&default, Some("ab")).is_none());
         assert!(resolve_startup_url(&default, Some("Acme")).is_none());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_company_page_is_under_the_company_when_one_is_known() {
+        assert_eq!(
+            company_page(Some("acme-corp"), "settings").unwrap().as_str(),
+            "https://intern.kim/acme-corp/settings/"
+        );
+        assert_eq!(
+            company_page(None, "settings").unwrap().as_str(),
+            "https://intern.kim/settings/"
+        );
+        assert_eq!(
+            company_page(Some("attendance"), "settings").unwrap().as_str(),
+            "https://intern.kim/settings/"
+        );
     }
 
     #[test]

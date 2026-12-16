@@ -1,4 +1,4 @@
-use crate::macos_window_lifecycle::show_main_window;
+use crate::{language::Language, macos_window_lifecycle::show_main_window};
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -50,8 +50,20 @@ fn answer_click<R: Runtime>(
     if event.id() != CHECK_FOR_UPDATES_ITEM_ID {
         return None;
     }
+    Some(check_for_updates_within(app, wait, when_unanswered))
+}
+
+pub fn check_for_updates<R: Runtime>(app: &AppHandle<R>) {
+    check_for_updates_within(app, ANSWER_WAIT, tell_the_page_did_not_answer);
+}
+
+fn check_for_updates_within<R: Runtime>(
+    app: &AppHandle<R>,
+    wait: Duration,
+    when_unanswered: impl FnOnce(&AppHandle<R>) + Send + 'static,
+) -> JoinHandle<()> {
     show_main_window(app);
-    Some(ask_the_page_to_check(app, wait, when_unanswered))
+    ask_the_page_to_check(app, wait, when_unanswered)
 }
 
 fn ask_the_page_to_check<R: Runtime>(
@@ -78,8 +90,7 @@ fn ask_the_page_to_check<R: Runtime>(
 }
 
 fn tell_the_page_did_not_answer<R: Runtime>(app: &AppHandle<R>) {
-    let language = Language::of_locale(tauri_plugin_os::locale().as_deref());
-    let wording = Wording::of(language);
+    let wording = Wording::of(Language::of_this_computer());
     let dialog = app
         .dialog()
         .message(wording.message)
@@ -90,22 +101,6 @@ fn tell_the_page_did_not_answer<R: Runtime>(app: &AppHandle<R>) {
         None => dialog,
     };
     dialog.show(|_| {});
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Language {
-    En,
-    Ko,
-}
-
-impl Language {
-    fn of_locale(locale: Option<&str>) -> Self {
-        let primary = locale.and_then(|tag| tag.split(['-', '_']).next());
-        match primary {
-            Some("ko") => Self::Ko,
-            _ => Self::En,
-        }
-    }
 }
 
 struct Wording {
@@ -207,15 +202,5 @@ mod tests {
             click_and_report_notice(&app, CHECK_FOR_UPDATES_ITEM_ID),
             Some(true)
         );
-    }
-
-    #[test]
-    fn says_it_in_korean_to_a_korean_mac_and_in_english_otherwise() {
-        assert_eq!(Language::of_locale(Some("ko-KR")), Language::Ko);
-        assert_eq!(Language::of_locale(Some("ko")), Language::Ko);
-        assert_eq!(Language::of_locale(Some("ko_KR")), Language::Ko);
-        assert_eq!(Language::of_locale(Some("en-US")), Language::En);
-        assert_eq!(Language::of_locale(Some("kok-IN")), Language::En);
-        assert_eq!(Language::of_locale(None), Language::En);
     }
 }

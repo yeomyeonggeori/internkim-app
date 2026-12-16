@@ -1,9 +1,15 @@
 #[cfg(target_os = "macos")]
 mod app_update_menu;
 #[cfg(target_os = "macos")]
+mod language;
+#[cfg(target_os = "macos")]
 mod macos_relaunch;
 #[cfg(target_os = "macos")]
 mod macos_window_lifecycle;
+#[cfg(target_os = "macos")]
+mod menu_bar;
+#[cfg(target_os = "macos")]
+mod menu_bar_native;
 mod startup_url;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 mod web_view_recovery;
@@ -20,6 +26,8 @@ pub fn run() {
             startup_url::create_main_window(app)?;
             #[cfg(desktop)]
             window_background::paint_every_window(app)?;
+            #[cfg(target_os = "macos")]
+            menu_bar::install(app)?;
             Ok(())
         })
         .on_page_load(startup_url::record_on_page_load)
