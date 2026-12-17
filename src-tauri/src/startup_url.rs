@@ -104,6 +104,10 @@ pub fn create_main_window<R: Runtime>(app: &mut App<R>) -> Result<(), Box<dyn st
     if let Some(url) = resolve_startup_url(&window_config.url, memory.slug().as_deref()) {
         window_config.url = WebviewUrl::External(url);
     }
+    #[cfg(target_os = "macos")]
+    if crate::launch_at_login::is_login_launch() {
+        window_config.visible = false;
+    }
     app.manage(memory);
     WebviewWindowBuilder::from_config(app.handle(), &window_config)?.build()?;
     Ok(())
