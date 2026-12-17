@@ -10,7 +10,7 @@ configs:
 settingGroups:
   app:
     base:
-      PRODUCT_NAME: internkim
+      PRODUCT_NAME: Intern Kim
       PRODUCT_BUNDLE_IDENTIFIER: ai.intern.kim
       DEVELOPMENT_TEAM: LJZ4ZSMBLZ
 targetTemplates:
@@ -46,6 +46,7 @@ targets:
     info:
       path: internkim-tauri_iOS/Info.plist
       properties:
+        CFBundleDisplayName: Intern Kim
         LSRequiresIPhoneOS: true
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
@@ -64,7 +65,7 @@ targets:
         UIBackgroundModes: [remote-notification]
         NSUserActivityTypes: [INSendMessageIntent]
         NSSupportsLiveActivities: true
-        NSPhotoLibraryAddUsageDescription: InternKim saves the pictures and videos you download into your photo library.
+        NSPhotoLibraryAddUsageDescription: Intern Kim saves the pictures and videos you download into your photo library.
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
     entitlements:
@@ -129,7 +130,7 @@ targets:
       path: AttendanceWidget/Info.plist
       properties:
         AppIdentifierPrefix: $(DEVELOPMENT_TEAM).
-        CFBundleDisplayName: internkim
+        CFBundleDisplayName: Intern Kim
         CFBundleShortVersionString: 0.1.0
         CFBundleVersion: "0.1.0"
         NSExtension:
@@ -195,7 +196,7 @@ targets:
       path: ShareExtension/Info.plist
       properties:
         AppIdentifierPrefix: $(DEVELOPMENT_TEAM).
-        CFBundleDisplayName: internkim
+        CFBundleDisplayName: Intern Kim
         CFBundleShortVersionString: 0.1.0
         CFBundleVersion: "0.1.0"
         NSExtension:

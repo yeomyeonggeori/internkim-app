@@ -106,13 +106,13 @@ impl Wording {
         match language {
             Language::Ko => Self {
                 title: "김인턴이 이 컴퓨터를 쓰게 할까요?",
-                message: "internkim 앱이 열려 있는 동안 김인턴이 이 컴퓨터의 화면을 보고, 앱을 열고, 클릭하고, 입력할 수 있습니다.\n\n메뉴 막대나 작업 표시줄의 internkim 아이콘, 또는 설정에서 언제든 끌 수 있습니다.",
+                message: "Intern Kim 앱이 열려 있는 동안 김인턴이 이 컴퓨터의 화면을 보고, 앱을 열고, 클릭하고, 입력할 수 있습니다.\n\n메뉴 막대나 작업 표시줄의 Intern Kim 아이콘, 또는 설정에서 언제든 끌 수 있습니다.",
                 allow: "허용",
                 cancel: "취소",
             },
             Language::En => Self {
                 title: "Let internkim use this computer?",
-                message: "While the internkim app is open, internkim will be able to see this computer's screen and operate its apps: open them, click and type.\n\nYou can turn this off at any time from the internkim icon in the menu bar or taskbar, or in Settings.",
+                message: "While the Intern Kim app is open, internkim will be able to see this computer's screen and operate its apps: open them, click and type.\n\nYou can turn this off at any time from the Intern Kim icon in the menu bar or taskbar, or in Settings.",
                 allow: "Allow",
                 cancel: "Cancel",
             },

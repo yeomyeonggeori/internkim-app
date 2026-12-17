@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "internkim",
+  "productName": "Intern Kim",
   "version": "0.1.0",
   "identifier": "ai.intern.kim",
   "build": { "frontendDist": "../app-shell" },
   "app": {
     "windows": [
-      { "label": "main", "title": "internkim", "url": "https://intern.kim/attendance/", "width": 1200, "height": 800, "dragDropEnabled": false, "backgroundThrottling": "disabled", "create": false }
+      { "label": "main", "title": "Intern Kim", "url": "https://intern.kim/attendance/", "width": 1200, "height": 800, "dragDropEnabled": false, "backgroundThrottling": "disabled", "create": false }
     ],
     "security": { "csp": null }
   },

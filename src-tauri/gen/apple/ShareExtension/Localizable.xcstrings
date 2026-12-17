@@ -111,7 +111,7 @@
         }
       }
     },
-    "Could not reach internkim. Check your connection and send again." : {
+    "Could not reach Intern Kim. Check your connection and send again." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -181,7 +181,7 @@
         }
       }
     },
-    "Open internkim and sign in to send from here." : {
+    "Open Intern Kim and sign in to send from here." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -321,7 +321,7 @@
         }
       }
     },
-    "Your sign-in has ended. Open internkim and sign in again." : {
+    "Your sign-in has ended. Open Intern Kim and sign in again." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {

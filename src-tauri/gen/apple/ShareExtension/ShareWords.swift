@@ -17,9 +17,9 @@ enum ShareWords {
     static func failure(_ failure: ShareFailure) -> Text {
         switch failure {
         case .unreachable:
-            return Text("Could not reach internkim. Check your connection and send again.")
+            return Text("Could not reach Intern Kim. Check your connection and send again.")
         case .signedOut:
-            return Text("Your sign-in has ended. Open internkim and sign in again.")
+            return Text("Your sign-in has ended. Open Intern Kim and sign in again.")
         case .tooLarge:
             return Text("A file is over \(ShareItemLimits.largestFileBytes / megabyte) MB, so it was not sent.")
         case .refused:

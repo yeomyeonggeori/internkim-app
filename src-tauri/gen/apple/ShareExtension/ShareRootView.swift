@@ -21,7 +21,7 @@ struct ShareRootView: View {
                     .accessibilityLabel(Text("Loading"))
             }
         case .signedOut:
-            ShareNoticeView(text: Text("Open internkim and sign in to send from here."), close: flow.cancel)
+            ShareNoticeView(text: Text("Open Intern Kim and sign in to send from here."), close: flow.cancel)
         case let .notice(problem):
             ShareNoticeView(text: ShareWords.problem(problem), close: flow.cancel)
         case .picker:

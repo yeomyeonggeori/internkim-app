@@ -44,7 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from mac_disk_image import pack_disk_image
 from mac_signing_keychain import CERTIFICATE_PASSWORD_VARIABLE, CERTIFICATE_VARIABLE, developer_id_keychain
-from mac_update_archive import kept_application, refuse_a_missing_updater_key, signed_update_archive
+from mac_update_archive import RELEASE_FILE_STEM, kept_application, refuse_a_missing_updater_key, signed_update_archive
 from apple_api_key import api_key_environment
 from tauri_shipping import TAURI_DIRECTORY, ShipFailure, checkout_of, run, say
 from vault_files import file_from_vault
@@ -150,7 +150,7 @@ def refuse_an_application_signed_with_less(application: Path, declared: dict, sc
 
 
 def signed_disk_image(application: Path, background: Path, version: str, identity: str, scratch: Path) -> Path:
-    image = scratch / f"{application.stem}_{version}_{ARCHITECTURE_LABEL}.dmg"
+    image = scratch / f"{RELEASE_FILE_STEM}_{version}_{ARCHITECTURE_LABEL}.dmg"
     pack_disk_image(application, background, image, scratch)
     run(["codesign", "--force", "--timestamp", "--sign", identity, str(image)], scratch)
     return image

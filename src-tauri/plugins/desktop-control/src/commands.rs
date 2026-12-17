@@ -23,7 +23,7 @@ pub static COMMANDS: LazyLock<CommandSet> = LazyLock::new(|| {
 
 pub const DEFAULT_PROGRAM: &str = "agent-desktop";
 
-pub const NOT_ALLOWED: &str = "the person has not let internkim use this computer; they turn it on in Settings of the internkim app on this computer";
+pub const NOT_ALLOWED: &str = "the person has not let internkim use this computer; they turn it on in Settings of the Intern Kim app on this computer";
 
 impl Program {
     fn runs(&self, command: &str) -> bool {
