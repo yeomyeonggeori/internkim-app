@@ -1,7 +1,7 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Mutex, PoisonError},
 };
 use tauri::{
     webview::PageLoadEvent, App, AppHandle, Manager, RunEvent, Runtime, Url, Webview, WebviewUrl,
@@ -53,13 +53,40 @@ enum UrlAction {
 }
 
 pub struct LastCompanyMemory {
+    file: Option<PathBuf>,
     saved: Mutex<Option<String>>,
 }
 
 impl LastCompanyMemory {
-    pub fn new(initial: Option<String>) -> Self {
+    fn read_from(file: Option<PathBuf>) -> Self {
+        let saved = file.as_deref().and_then(read_saved_slug);
         Self {
-            saved: Mutex::new(initial),
+            file,
+            saved: Mutex::new(saved),
+        }
+    }
+
+    fn slug(&self) -> Option<String> {
+        self.saved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn persist(&self, next: Option<String>) {
+        let mut saved = self.saved.lock().unwrap_or_else(PoisonError::into_inner);
+        if *saved == next {
+            return;
+        }
+        let Some(file) = self.file.as_deref() else {
+            return;
+        };
+        let result = match next.as_deref() {
+            Some(slug) => write_saved_slug(file, slug),
+            None => remove_saved_slug(file),
+        };
+        if result.is_ok() {
+            *saved = next;
         }
     }
 }
@@ -73,11 +100,11 @@ pub fn create_main_window<R: Runtime>(app: &mut App<R>) -> Result<(), Box<dyn st
         .find(|window| window.label == MAIN_WINDOW_LABEL)
         .cloned()
         .ok_or("tauri.conf.json has no main window")?;
-    let initial_slug = storage_path(app.handle()).and_then(|path| read_saved_slug(&path));
-    if let Some(url) = resolve_startup_url(&window_config.url, initial_slug.as_deref()) {
+    let memory = LastCompanyMemory::read_from(storage_path(app.handle()));
+    if let Some(url) = resolve_startup_url(&window_config.url, memory.slug().as_deref()) {
         window_config.url = WebviewUrl::External(url);
     }
-    app.manage(LastCompanyMemory::new(initial_slug));
+    app.manage(memory);
     WebviewWindowBuilder::from_config(app.handle(), &window_config)?.build()?;
     Ok(())
 }
@@ -132,14 +159,7 @@ fn current_company_slug<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
             UrlAction::Remember(slug) => Some(slug),
             _ => None,
         });
-    shown.or_else(|| {
-        let memory = app.try_state::<LastCompanyMemory>()?;
-        let saved = memory
-            .saved
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        saved.clone()
-    })
+    shown.or_else(|| app.try_state::<LastCompanyMemory>()?.slug())
 }
 
 #[cfg(target_os = "macos")]
@@ -166,25 +186,8 @@ fn sync_current_url<R: Runtime>(app: &AppHandle<R>) {
 }
 
 fn persist_slug<R: Runtime>(app: &AppHandle<R>, next: Option<String>) {
-    let Some(memory) = app.try_state::<LastCompanyMemory>() else {
-        return;
-    };
-    let mut guard = memory
-        .saved
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if *guard == next {
-        return;
-    }
-    let Some(path) = storage_path(app) else {
-        return;
-    };
-    let result = match next.as_deref() {
-        Some(slug) => write_saved_slug(&path, slug),
-        None => remove_saved_slug(&path),
-    };
-    if result.is_ok() {
-        *guard = next;
+    if let Some(memory) = app.try_state::<LastCompanyMemory>() {
+        memory.persist(next);
     }
 }
 
@@ -359,6 +362,24 @@ mod tests {
 
         remove_saved_slug(&path).unwrap();
         assert_eq!(read_saved_slug(&path), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn remembers_a_company_in_the_file_found_at_startup() {
+        let dir = std::env::temp_dir().join(format!("internkim-last-company-{}", std::process::id()));
+        let file = dir.join(LAST_COMPANY_FILE);
+        let _ = fs::remove_dir_all(&dir);
+
+        let memory = LastCompanyMemory::read_from(Some(file.clone()));
+        assert_eq!(memory.slug(), None);
+        memory.persist(Some("acme-team".to_string()));
+        assert_eq!(memory.slug().as_deref(), Some("acme-team"));
+
+        let restarted = LastCompanyMemory::read_from(Some(file.clone()));
+        assert_eq!(restarted.slug().as_deref(), Some("acme-team"));
+        restarted.persist(None);
+        assert_eq!(LastCompanyMemory::read_from(Some(file)).slug(), None);
         let _ = fs::remove_dir_all(&dir);
     }
 }
