@@ -1,6 +1,10 @@
 use crate::{
-    app_update_menu, language::Language, macos_window_lifecycle::show_main_window, menu_bar_native,
-    startup_url,
+    app_update_menu,
+    language::Language,
+    macos_window_lifecycle::show_main_window,
+    menu_bar_native, startup_url,
+    voice_composer::{ask_phase_in, Ask, AskPhase, ASK_EVENT, ASK_STATE_EVENT},
+    voice_composer_native,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{App, AppHandle, Emitter, Listener, Manager, Runtime};
@@ -41,6 +45,7 @@ pub struct Wording {
     pub check_for_updates: &'static str,
     pub settings: &'static str,
     pub quit: &'static str,
+    pub ask_placeholder: &'static str,
 }
 
 impl Wording {
@@ -59,6 +64,7 @@ impl Wording {
                 check_for_updates: "업데이트 확인…",
                 settings: "설정…",
                 quit: "Intern Kim 종료",
+                ask_placeholder: "김인턴에게 물어보기",
             },
             Language::En => Self {
                 name: "Intern Kim",
@@ -73,6 +79,7 @@ impl Wording {
                 check_for_updates: "Check for Updates…",
                 settings: "Settings…",
                 quit: "Quit Intern Kim",
+                ask_placeholder: "Ask Intern Kim",
             },
         }
     }
@@ -107,11 +114,13 @@ pub struct Attendance {
     pub worked_seconds: Option<u64>,
 }
 
-#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[derive(Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PageState {
     host_version: Option<String>,
     attendance: Option<Attendance>,
+    #[serde(default)]
+    speech_readiness: Option<f64>,
 }
 
 #[derive(Serialize, Clone)]
@@ -127,15 +136,18 @@ pub fn install<R: Runtime>(app: &App<R>) -> tauri::Result<()> {
     let is_allowed = tauri_plugin_desktop_control::is_allowed(app.handle());
     let handle = app.handle().clone();
     let asking = app.handle().clone();
+    let asking_the_agent = app.handle().clone();
     menu_bar_native::install(
         wording,
         versions_of(&app_version, None),
         is_allowed,
         move |action| perform(&handle, action),
         move || ask_the_page_for_its_state(&asking),
+        move |ask| hand_the_page(&asking_the_agent, ask),
     );
     follow_desktop_control(app);
     follow_the_page(app, app_version);
+    follow_the_answer(app);
     Ok(())
 }
 
@@ -161,14 +173,41 @@ fn follow_the_page<R: Runtime>(app: &App<R>, app_version: String) {
         };
         let versions = versions_of(&app_version, state.host_version);
         let attendance = state.attendance;
+        let speech_readiness = state.speech_readiness;
         let shown = handle.run_on_main_thread(move || {
             menu_bar_native::show_versions(versions);
             menu_bar_native::show_attendance(attendance);
+            voice_composer_native::show_speech(speech_readiness);
         });
         if let Err(error) = shown {
             eprintln!("the menu bar kept an old page state: {error}");
         }
     });
+}
+
+fn follow_the_answer<R: Runtime>(app: &App<R>) {
+    let handle = app.handle().clone();
+    app.listen_any(ASK_STATE_EVENT, move |event| {
+        let Some(phase) = ask_phase_in(event.payload()) else {
+            return eprintln!(
+                "the page sent an answer state the app cannot read: {}",
+                event.payload()
+            );
+        };
+        if phase == AskPhase::Answered {
+            show_main_window(&handle);
+        }
+        let shown = handle.run_on_main_thread(move || voice_composer_native::show_phase(phase));
+        if let Err(error) = shown {
+            eprintln!("the voice composer kept an old answer state: {error}");
+        }
+    });
+}
+
+fn hand_the_page<R: Runtime>(app: &AppHandle<R>, ask: Ask) {
+    if let Err(error) = app.emit_to(MAIN_WINDOW_LABEL, ASK_EVENT, ask) {
+        eprintln!("the page was not handed what was asked: {error}");
+    }
 }
 
 fn ask_the_page_for_its_state<R: Runtime>(app: &AppHandle<R>) {
@@ -301,7 +340,8 @@ mod tests {
             state,
             PageState {
                 host_version: None,
-                attendance: None
+                attendance: None,
+                speech_readiness: None
             }
         );
         assert!(page_state_in(

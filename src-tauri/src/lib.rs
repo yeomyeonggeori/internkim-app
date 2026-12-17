@@ -1,6 +1,8 @@
 #[cfg(target_os = "macos")]
 mod app_update_menu;
 #[cfg(target_os = "macos")]
+mod composer_button;
+#[cfg(target_os = "macos")]
 mod language;
 #[cfg(target_os = "macos")]
 mod macos_relaunch;
@@ -10,7 +12,15 @@ mod macos_window_lifecycle;
 mod menu_bar;
 #[cfg(target_os = "macos")]
 mod menu_bar_native;
+#[cfg(target_os = "macos")]
+mod motion;
 mod startup_url;
+#[cfg(target_os = "macos")]
+mod voice_composer;
+#[cfg(target_os = "macos")]
+mod voice_composer_native;
+#[cfg(target_os = "macos")]
+mod voice_recorder;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 mod web_view_recovery;
 #[cfg(desktop)]
