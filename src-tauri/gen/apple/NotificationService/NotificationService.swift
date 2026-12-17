@@ -71,7 +71,7 @@ class NotificationService: UNNotificationServiceExtension {
             outgoingMessageType: .outgoingMessageText,
             content: content.body,
             speakableGroupName: nil,
-            conversationIdentifier: content.threadIdentifier,
+            conversationIdentifier: content.userInfo["replyConversationID"] as? String ?? content.threadIdentifier,
             serviceName: nil,
             sender: sender,
             attachments: nil
