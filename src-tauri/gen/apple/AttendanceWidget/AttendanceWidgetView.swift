@@ -11,6 +11,7 @@ struct AttendanceWidgetView: View {
     var body: some View {
         content
             .containerBackground(for: .widget) { look.surface }
+            .widgetURL(AttendancePageLink.url)
     }
 
     @ViewBuilder

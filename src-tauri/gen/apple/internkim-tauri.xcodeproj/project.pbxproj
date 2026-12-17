@@ -66,6 +66,7 @@
 		6B9E8D5D20901B7F9FDEF170 /* AttendanceToday.swift in Sources */ = {isa = PBXBuildFile; fileRef = D481BF43F95B7003D364D049 /* AttendanceToday.swift */; };
 		6D2417612890221F77CE294D /* AttendanceToday.swift in Sources */ = {isa = PBXBuildFile; fileRef = D481BF43F95B7003D364D049 /* AttendanceToday.swift */; };
 		7007D80B552DCE400BEADFC1 /* AttendanceActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83BB1D1F7EE29037073F1E0E /* AttendanceActivityAttributes.swift */; };
+		75A011DDE8D136B1B1BC05A3 /* AttendancePageLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8AF2EEAD8B668FAAE37B4B1 /* AttendancePageLink.swift */; };
 		75EFEF67D3E4DA05C130967B /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B36E8F0B233963C71A861996 /* MetalKit.framework */; };
 		7844114C62719F7FAFF29A8C /* ShareKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5DFF92F6E4F5B55B0FBF197 /* ShareKeyboard.swift */; };
 		7A19D38242BFB9C7D4624B9C /* ShareExtensionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3BC983BA2B4B49BA0C2DF33 /* ShareExtensionTests.swift */; };
@@ -216,6 +217,7 @@
 		3F963FEDCA5E8E9D7471FC99 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		3FB9468C56821A976C83D304 /* ShareLook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareLook.swift; sourceTree = "<group>"; };
 		3FED046D15F40BA7DFB7903F /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
+		4324F72BC77966D4E77B3F22 /* menu_bar.rs */ = {isa = PBXFileReference; path = menu_bar.rs; sourceTree = "<group>"; };
 		439E35E9E6E0280B2B092411 /* AttendanceTodayCasesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceTodayCasesTests.swift; sourceTree = "<group>"; };
 		4518B2AB9E55FDBDDEEFBBD0 /* AttendanceWidgetCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceWidgetCache.swift; sourceTree = "<group>"; };
 		4A6A9AED032BFDDF5D83BBF2 /* ShareItems.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareItems.swift; sourceTree = "<group>"; };
@@ -250,6 +252,7 @@
 		8A1ED22EF5875FC2987BE29C /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		8E99BC8CB140A74D40622C69 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
 		8F3CA385F3E65F51174EAA1D /* AttendanceDurationFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceDurationFormat.swift; sourceTree = "<group>"; };
+		900ED8ADEF0F7AA577D3C240 /* language.rs */ = {isa = PBXFileReference; path = language.rs; sourceTree = "<group>"; };
 		92BA6FB759AAA6874AF9F67A /* AttendanceLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceLiveActivity.swift; sourceTree = "<group>"; };
 		939A2A83488E8914AC6DA322 /* AttendanceDurationFormatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceDurationFormatTests.swift; sourceTree = "<group>"; };
 		955FE818A1CA4B955F09BFFC /* AttendanceLeaveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceLeaveTests.swift; sourceTree = "<group>"; };
@@ -287,6 +290,7 @@
 		D02409645B1EB0C1CF112516 /* AttendanceEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceEntry.swift; sourceTree = "<group>"; };
 		D42B44F0777E2E17AB6A8B91 /* AttendanceWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceWidgetBundle.swift; sourceTree = "<group>"; };
 		D481BF43F95B7003D364D049 /* AttendanceToday.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceToday.swift; sourceTree = "<group>"; };
+		D8AF2EEAD8B668FAAE37B4B1 /* AttendancePageLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendancePageLink.swift; sourceTree = "<group>"; };
 		D93F272FD3D22DECCACADBC2 /* SilentPush.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilentPush.swift; sourceTree = "<group>"; };
 		DDEE4EE2ECCB8F8456377382 /* attendance-today-cases.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "attendance-today-cases.json"; sourceTree = "<group>"; };
 		E05D905ADA03C94AA2AA0BCA /* AttendanceWidgetStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceWidgetStore.swift; sourceTree = "<group>"; };
@@ -298,6 +302,7 @@
 		ED838B20913A4CD916A7810B /* AttendanceWidgetProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceWidgetProvider.swift; sourceTree = "<group>"; };
 		EF608F23D7E4BA280C5CCF8B /* AttendanceShiftRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceShiftRows.swift; sourceTree = "<group>"; };
 		F0CF591D22F2C569D242A295 /* ShareDestinationList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareDestinationList.swift; sourceTree = "<group>"; };
+		F166496241CB9F24B11D7640 /* menu_bar_native.rs */ = {isa = PBXFileReference; path = menu_bar_native.rs; sourceTree = "<group>"; };
 		F2FD5C8AAA7264C7BC5B45C8 /* ShareDetentSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareDetentSheet.swift; sourceTree = "<group>"; };
 		F3BC983BA2B4B49BA0C2DF33 /* ShareExtensionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareExtensionTests.swift; sourceTree = "<group>"; };
 		F3FAB7BA1EB6ABDD497C3A80 /* AttendanceDefaultWorkplaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceDefaultWorkplaceTests.swift; sourceTree = "<group>"; };
@@ -528,6 +533,7 @@
 				4E8318206EE5A1FF7C6CBD56 /* AttendanceLocationChoice.swift */,
 				6A64F756C3EC2BBDB350500A /* AttendanceLocationPicker.swift */,
 				638B1F9B5282DB52744198CF /* AttendanceLook.swift */,
+				D8AF2EEAD8B668FAAE37B4B1 /* AttendancePageLink.swift */,
 				9C2C603C2CA0A1B8A52CABF9 /* AttendancePalette.swift */,
 				FFE1EC2A0BFCB4CCBECCFD94 /* AttendanceRefusal.swift */,
 				EF608F23D7E4BA280C5CCF8B /* AttendanceShiftRows.swift */,
@@ -548,10 +554,13 @@
 			isa = PBXGroup;
 			children = (
 				295621D18AE45CE7D27A5A67 /* app_update_menu.rs */,
+				900ED8ADEF0F7AA577D3C240 /* language.rs */,
 				02583448A6F103D7B5716F67 /* lib.rs */,
 				C04F1C327FF71254ACC8EC62 /* macos_relaunch.rs */,
 				CB47E60DE3F39A2636A5E879 /* macos_window_lifecycle.rs */,
 				3FED046D15F40BA7DFB7903F /* main.rs */,
+				F166496241CB9F24B11D7640 /* menu_bar_native.rs */,
+				4324F72BC77966D4E77B3F22 /* menu_bar.rs */,
 				FFE0B325E112705E29A3A3EF /* startup_url.rs */,
 				B563F6866F2EC15CE10D7B23 /* web_view_recovery.rs */,
 				6305EAF61AAA282E0E363E65 /* window_background.rs */,
@@ -941,6 +950,7 @@
 				E7BB04A50EAD94764E5298E3 /* AttendanceLocationPicker.swift in Sources */,
 				2AC2AE86A5F4CD60E0310143 /* AttendanceLockScreenCards.swift in Sources */,
 				A067ACABC1AE987FD77E521C /* AttendanceLook.swift in Sources */,
+				75A011DDE8D136B1B1BC05A3 /* AttendancePageLink.swift in Sources */,
 				F33A8B84EF008C3F72E0F346 /* AttendancePalette.swift in Sources */,
 				D3E3D84E79E67E71A37897B5 /* AttendanceRefusal.swift in Sources */,
 				D14F559A317C95C38A36B2CD /* AttendanceShiftRows.swift in Sources */,

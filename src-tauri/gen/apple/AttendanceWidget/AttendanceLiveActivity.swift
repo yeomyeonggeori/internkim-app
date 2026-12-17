@@ -11,6 +11,7 @@ struct AttendanceLiveActivity: Widget {
                 .padding(16)
                 .activityBackgroundTint(Self.lockScreenBackground)
                 .activitySystemActionForegroundColor(.white)
+                .widgetURL(AttendancePageLink.url)
         } dynamicIsland: { context in
             let look = AttendanceActivityLook(state: context.state)
             return DynamicIsland {
@@ -42,6 +43,7 @@ struct AttendanceLiveActivity: Widget {
             } minimal: {
                 look.minimalMark
             }
+            .widgetURL(AttendancePageLink.url)
         }
     }
 }
