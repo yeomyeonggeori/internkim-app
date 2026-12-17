@@ -113,11 +113,11 @@ impl Wording {
         match language {
             Language::Ko => Self {
                 title: "업데이트를 확인하지 못했습니다",
-                message: "internkim 화면이 응답하지 않았습니다. 인터넷 연결을 확인하고, 화면이 열린 뒤 다시 시도해 주세요.",
+                message: "Intern Kim 화면이 응답하지 않았습니다. 인터넷 연결을 확인하고, 화면이 열린 뒤 다시 시도해 주세요.",
             },
             Language::En => Self {
                 title: "Could not check for updates",
-                message: "The internkim page did not respond. Check the internet connection, and try again once the page has loaded.",
+                message: "The Intern Kim page did not respond. Check the internet connection, and try again once the page has loaded.",
             },
         }
     }

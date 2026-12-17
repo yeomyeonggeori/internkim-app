@@ -10,6 +10,10 @@ signed app instead.
 The app is copied out of the checkout before the checkout is removed, and it
 is stapled before it is packed, so a Mac that is offline the first time the
 updated app starts still finds its notarization ticket.
+
+Released files are named by RELEASE_FILE_STEM, never by the app: GitHub
+rewrites a space in an asset's name, and the address in `latest.json` would
+then lead nowhere.
 """
 
 import os
@@ -19,6 +23,7 @@ from tauri_shipping import ShipFailure, run
 
 UPDATER_KEY_VARIABLE = "TAURI_SIGNING_PRIVATE_KEY"
 UPDATER_KEY_PASSWORD_VARIABLE = "TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
+RELEASE_FILE_STEM = "internkim"
 ARCHIVE_SUFFIX = ".app.tar.gz"
 SIGNATURE_SUFFIX = ".sig"
 
@@ -46,13 +51,13 @@ def kept_application(application: Path, scratch: Path) -> Path:
     return kept
 
 
-def archive_name(application: Path, version: str, architecture: str) -> str:
-    return f"{application.stem}_{version}_{architecture}{ARCHIVE_SUFFIX}"
+def archive_name(version: str, architecture: str) -> str:
+    return f"{RELEASE_FILE_STEM}_{version}_{architecture}{ARCHIVE_SUFFIX}"
 
 
 def signed_update_archive(application: Path, version: str, architecture: str, scratch: Path, environment: dict[str, str]) -> tuple[Path, Path]:
     run(["xcrun", "stapler", "staple", str(application)], scratch)
-    archive = scratch / archive_name(application, version, architecture)
+    archive = scratch / archive_name(version, architecture)
     run(["tar", "-czf", str(archive), "-C", str(application.parent), application.name], scratch, {**environment, "COPYFILE_DISABLE": "1"})
     run(["cargo", "tauri", "signer", "sign", str(archive)], scratch, environment)
     signature = archive.with_name(archive.name + SIGNATURE_SUFFIX)

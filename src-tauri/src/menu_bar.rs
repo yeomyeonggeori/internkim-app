@@ -8,7 +8,7 @@ use tauri::{App, AppHandle, Emitter, Listener, Manager, Runtime};
 pub const STATE_REQUESTED_EVENT: &str = "menu-bar://state-requested";
 pub const STATE_EVENT: &str = "menu-bar://state";
 pub const CLOCK_EVENT: &str = "menu-bar://clock";
-const APP_LABEL: &str = "internkim";
+const APP_LABEL: &str = "Intern Kim";
 const HOST_LABEL: &str = "host";
 const MAIN_WINDOW_LABEL: &str = "main";
 const SETTINGS_ROUTE: &str = "settings";
@@ -58,13 +58,13 @@ impl Wording {
                 copy: "복사",
                 check_for_updates: "업데이트 확인…",
                 settings: "설정…",
-                quit: "internkim 종료",
+                quit: "Intern Kim 종료",
             },
             Language::En => Self {
-                name: "internkim",
+                name: "Intern Kim",
                 computer_use_on: "Computer use on",
                 computer_use_off: "Computer use off",
-                open: "Open internkim",
+                open: "Open Intern Kim",
                 turn_off_computer_use: "Turn Off Computer Use",
                 turn_on_computer_use: "Turn On Computer Use…",
                 clock_in: "Clock In",
@@ -72,7 +72,7 @@ impl Wording {
                 copy: "Copy",
                 check_for_updates: "Check for Updates…",
                 settings: "Settings…",
-                quit: "Quit internkim",
+                quit: "Quit Intern Kim",
             },
         }
     }
@@ -273,11 +273,11 @@ mod tests {
     fn the_host_row_appears_once_the_page_has_sent_a_version() {
         assert_eq!(
             versions_text(&versions_of("1.2.3", None)),
-            "internkim 1.2.3"
+            "Intern Kim 1.2.3"
         );
         assert_eq!(
             versions_text(&versions_of("1.2.3", Some("0.0.2+3".to_string()))),
-            "internkim 1.2.3\nhost 0.0.2+3"
+            "Intern Kim 1.2.3\nhost 0.0.2+3"
         );
     }
 
