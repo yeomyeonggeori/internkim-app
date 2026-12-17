@@ -4,6 +4,8 @@ const COMMANDS: &[&str] = &[
     "forget",
     "background_refresh_state",
     "open_settings",
+    "follow_opened_page",
+    "take_opened_page",
 ];
 
 fn main() {
