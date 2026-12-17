@@ -4,6 +4,7 @@ use crate::{
     menu_bar_move_row::MoveRow,
     menu_bar_section_views,
 };
+use crate::{voice_composer::Ask, voice_composer_native};
 use objc2::{
     define_class, msg_send,
     rc::Retained,
@@ -21,7 +22,11 @@ use objc2_foundation::{
     NSAttributedString, NSData, NSDictionary, NSMutableAttributedString, NSPoint, NSRect,
     NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
 };
-use std::{cell::RefCell, rc::Rc, time::Instant};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Instant,
+};
 
 const APP_ICON: &[u8] = include_bytes!("../icons/menu-bar-header.png");
 const APP_ICON_SIDE: f64 = 36.0;
@@ -31,7 +36,6 @@ pub const MENU_WIDTH: f64 = 310.0;
 pub const CONTENT_INSET: f64 = 14.0;
 const HEADER_HEIGHT: f64 = 52.0;
 const HEADER_TEXT_GAP: f64 = 10.0;
-const NAME_HEIGHT: f64 = 18.0;
 const STATUS_HEIGHT: f64 = 17.0;
 const SUBMENU_SYMBOL_SIDE: f64 = 12.0;
 const LABEL_GAP: f64 = 12.0;
@@ -132,6 +136,7 @@ define_class!(
         #[unsafe(method(menuWillOpen:))]
         fn menu_will_open(&self, _menu: &NSMenu) {
             (self.ivars().on_open)();
+            voice_composer_native::appear_with_menu();
             show_worked();
             self.start_ticking();
         }
@@ -141,6 +146,7 @@ define_class!(
             if let Some(ticker) = self.ivars().ticker.take() {
                 ticker.invalidate();
             }
+            voice_composer_native::menu_closed();
         }
     }
 );
@@ -171,7 +177,7 @@ impl Target {
 struct MenuBar {
     _status_item: Retained<NSStatusItem>,
     target: Retained<Target>,
-    header_status: Retained<NSTextField>,
+    header: Retained<HeaderView>,
     toggle: Retained<NSMenuItem>,
     clock_in: Retained<NSMenuItem>,
     clock_out: Retained<NSMenuItem>,
@@ -193,6 +199,7 @@ pub fn install(
     is_allowed: bool,
     perform: impl Fn(Action) + 'static,
     on_open: impl Fn() + 'static,
+    ask: impl Fn(Ask) + 'static,
 ) {
     let Some(mtm) = MainThreadMarker::new() else {
         return eprintln!("the menu bar was not built: setup ran off the main thread");
@@ -211,8 +218,9 @@ pub fn install(
             }),
         },
     );
-    let header_status = status_label(mtm, wording, is_allowed);
-    let header = header_item(mtm, wording, &header_status);
+    let header_view = HeaderView::new(mtm, wording, is_allowed, target.clone());
+    let header = titled_item(mtm, wording.name);
+    header.setView(Some(&header_view));
     let toggle = action_item(
         mtm,
         &target,
@@ -261,7 +269,7 @@ pub fn install(
     let menu_bar = MenuBar {
         _status_item: status_item,
         target,
-        header_status,
+        header: header_view,
         toggle,
         clock_in,
         clock_out,
@@ -274,6 +282,7 @@ pub fn install(
     };
     lay_out_attendance(mtm, &menu_bar, None);
     MENU_BAR.with_borrow_mut(|slot| *slot = Some(menu_bar));
+    voice_composer_native::install(mtm, wording.ask_placeholder, ask);
 }
 
 pub fn show_allowed(is_allowed: bool) {
@@ -281,9 +290,7 @@ pub fn show_allowed(is_allowed: bool) {
         let Some(menu_bar) = slot else {
             return;
         };
-        menu_bar
-            .header_status
-            .setAttributedStringValue(&status_text(menu_bar.wording, is_allowed));
+        menu_bar.header.show_allowed(is_allowed);
         menu_bar.toggle.setTitle(&NSString::from_str(toggle_title(
             menu_bar.wording,
             is_allowed,
@@ -549,49 +556,104 @@ fn status_item_with(
     status_item
 }
 
-fn header_item(
-    mtm: MainThreadMarker,
+struct HeaderState {
     wording: Wording,
-    status: &NSTextField,
-) -> Retained<NSMenuItem> {
-    let frame = NSRect::new(
-        NSPoint::new(0.0, 0.0),
-        NSSize::new(MENU_WIDTH, HEADER_HEIGHT),
-    );
-    let view = NSView::initWithFrame(NSView::alloc(mtm), frame);
-    view.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
-    if let Some(icon) = image_of(APP_ICON, APP_ICON_SIDE) {
-        let icon_view = NSImageView::imageViewWithImage(&icon, mtm);
-        let y = (HEADER_HEIGHT - APP_ICON_SIDE) / 2.0;
-        icon_view.setFrame(NSRect::new(
-            NSPoint::new(CONTENT_INSET, y),
-            NSSize::new(APP_ICON_SIDE, APP_ICON_SIDE),
-        ));
-        view.addSubview(&icon_view);
+    is_allowed: Cell<bool>,
+    icon: Option<Retained<NSImage>>,
+    chevron: Option<Retained<NSImageView>>,
+    target: Retained<Target>,
+}
+
+define_class!(
+    #[unsafe(super(NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "InternkimMenuBarHeaderView"]
+    #[ivars = HeaderState]
+    struct HeaderView;
+
+    impl HeaderView {
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _dirty: NSRect) {
+            self.draw();
+        }
+
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, _event: &NSEvent) {
+            if let Some(menu) = self.enclosingMenuItem().and_then(|item| unsafe { item.menu() }) {
+                menu.cancelTracking();
+            }
+            (self.ivars().target.ivars().perform)(Action::OpenApp);
+        }
     }
-    let text_x = CONTENT_INSET + APP_ICON_SIDE + HEADER_TEXT_GAP;
-    let text_width = MENU_WIDTH - text_x - SUBMENU_SYMBOL_SIDE - CONTENT_INSET;
-    let middle = HEADER_HEIGHT / 2.0;
-    let name = NSTextField::labelWithString(&NSString::from_str(wording.name), mtm);
-    name.setFont(Some(&NSFont::systemFontOfSize_weight(13.0, unsafe {
-        NSFontWeightSemibold
-    })));
-    name.setFrame(NSRect::new(
-        NSPoint::new(text_x, middle),
-        NSSize::new(text_width, NAME_HEIGHT),
-    ));
-    view.addSubview(&name);
-    status.setFrame(NSRect::new(
-        NSPoint::new(text_x, middle - STATUS_HEIGHT),
-        NSSize::new(text_width, STATUS_HEIGHT),
-    ));
-    view.addSubview(status);
-    if let Some(chevron) = submenu_chevron(mtm) {
-        view.addSubview(&chevron);
+);
+
+impl HeaderView {
+    fn new(
+        mtm: MainThreadMarker,
+        wording: Wording,
+        is_allowed: bool,
+        target: Retained<Target>,
+    ) -> Retained<Self> {
+        let frame = NSRect::new(
+            NSPoint::new(0.0, 0.0),
+            NSSize::new(MENU_WIDTH, HEADER_HEIGHT),
+        );
+        let chevron = submenu_chevron(mtm);
+        let this = Self::alloc(mtm).set_ivars(HeaderState {
+            wording,
+            is_allowed: Cell::new(is_allowed),
+            icon: image_of(APP_ICON, APP_ICON_SIDE),
+            chevron: chevron.clone(),
+            target,
+        });
+        let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
+        view.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
+        if let Some(chevron) = &chevron {
+            view.addSubview(chevron);
+        }
+        view
     }
-    let item = titled_item(mtm, wording.name);
-    item.setView(Some(&view));
-    item
+
+    fn show_allowed(&self, is_allowed: bool) {
+        self.ivars().is_allowed.set(is_allowed);
+        self.setNeedsDisplay(true);
+    }
+
+    fn draw(&self) {
+        let bounds = self.bounds();
+        let is_highlighted = self
+            .enclosingMenuItem()
+            .is_some_and(|item| item.isHighlighted());
+        if is_highlighted {
+            draw_highlight(bounds);
+        }
+        let state = self.ivars();
+        if let Some(icon) = &state.icon {
+            let y = (bounds.size.height - APP_ICON_SIDE) / 2.0;
+            icon.drawInRect(NSRect::new(
+                NSPoint::new(CONTENT_INSET, y),
+                NSSize::new(APP_ICON_SIDE, APP_ICON_SIDE),
+            ));
+        }
+        let (name_color, status_color) = if is_highlighted {
+            (
+                NSColor::selectedMenuItemTextColor(),
+                NSColor::selectedMenuItemTextColor(),
+            )
+        } else {
+            (NSColor::labelColor(), NSColor::secondaryLabelColor())
+        };
+        let text_x = CONTENT_INSET + APP_ICON_SIDE + HEADER_TEXT_GAP;
+        let middle = bounds.size.height / 2.0;
+        let name_font = NSFont::systemFontOfSize_weight(13.0, unsafe { NSFontWeightSemibold });
+        styled(state.wording.name, &name_font, &name_color)
+            .drawAtPoint(NSPoint::new(text_x, middle));
+        status_text(state.wording, state.is_allowed.get(), &status_color)
+            .drawAtPoint(NSPoint::new(text_x, middle - STATUS_HEIGHT));
+        if let Some(chevron) = &state.chevron {
+            chevron.setContentTintColor(Some(&status_color));
+        }
+    }
 }
 
 fn submenu_chevron(mtm: MainThreadMarker) -> Option<Retained<NSImageView>> {
@@ -611,15 +673,11 @@ fn submenu_chevron(mtm: MainThreadMarker) -> Option<Retained<NSImageView>> {
     Some(chevron)
 }
 
-fn status_label(
-    mtm: MainThreadMarker,
+fn status_text(
     wording: Wording,
     is_allowed: bool,
-) -> Retained<NSTextField> {
-    NSTextField::labelWithAttributedString(&status_text(wording, is_allowed), mtm)
-}
-
-fn status_text(wording: Wording, is_allowed: bool) -> Retained<NSAttributedString> {
+    color: &NSColor,
+) -> Retained<NSAttributedString> {
     let (dot_color, status) = if is_allowed {
         (NSColor::systemGreenColor(), wording.computer_use_on)
     } else {
@@ -627,12 +685,7 @@ fn status_text(wording: Wording, is_allowed: bool) -> Retained<NSAttributedStrin
     };
     let text = NSMutableAttributedString::new();
     append(&text, "● ", &NSFont::systemFontOfSize(9.0), &dot_color);
-    append(
-        &text,
-        status,
-        &NSFont::systemFontOfSize(12.0),
-        &NSColor::secondaryLabelColor(),
-    );
+    append(&text, status, &NSFont::systemFontOfSize(12.0), color);
     Retained::into_super(text)
 }
 
