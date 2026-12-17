@@ -1,6 +1,6 @@
 use crate::{
-    app_update_menu, language::Language, macos_window_lifecycle::show_main_window, menu_bar_native,
-    startup_url,
+    app_update_menu, language::Language, macos_window_lifecycle::show_main_window, menu_bar_icon,
+    menu_bar_native, menu_bar_sections, startup_url,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{App, AppHandle, Emitter, Listener, Manager, Runtime};
@@ -25,6 +25,7 @@ pub enum Action {
         location_id: String,
         asks_first: bool,
     },
+    OpenSection(menu_bar_sections::OpenRequest),
 }
 
 #[derive(Clone, Copy)]
@@ -37,6 +38,7 @@ pub struct Wording {
     pub turn_on_computer_use: &'static str,
     pub clock_in: &'static str,
     pub clock_out: &'static str,
+    pub move_location: &'static str,
     pub copy: &'static str,
     pub check_for_updates: &'static str,
     pub settings: &'static str,
@@ -55,6 +57,7 @@ impl Wording {
                 turn_on_computer_use: "컴퓨터 사용 켜기…",
                 clock_in: "출근",
                 clock_out: "퇴근",
+                move_location: "근무지 이동",
                 copy: "복사",
                 check_for_updates: "업데이트 확인…",
                 settings: "설정…",
@@ -69,6 +72,7 @@ impl Wording {
                 turn_on_computer_use: "Turn On Computer Use…",
                 clock_in: "Clock In",
                 clock_out: "Clock Out",
+                move_location: "Change Work Location",
                 copy: "Copy",
                 check_for_updates: "Check for Updates…",
                 settings: "Settings…",
@@ -105,6 +109,8 @@ pub struct Attendance {
     pub asks_first: bool,
     #[serde(default)]
     pub worked_seconds: Option<u64>,
+    #[serde(default, rename = "currentLocationID")]
+    pub current_location_id: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
@@ -136,6 +142,8 @@ pub fn install<R: Runtime>(app: &App<R>) -> tauri::Result<()> {
     );
     follow_desktop_control(app);
     follow_the_page(app, app_version);
+    menu_bar_sections::follow_the_page(app);
+    menu_bar_icon::follow_the_page(app);
     Ok(())
 }
 
@@ -231,6 +239,7 @@ fn perform<R: Runtime>(app: &AppHandle<R>, action: Action) {
             }
             ask_the_page_to_clock(app, "clock_in", &location_id);
         }
+        Action::OpenSection(request) => menu_bar_sections::open(app, request),
     }
 }
 
@@ -291,7 +300,20 @@ mod tests {
         let attendance = state.attendance.unwrap();
         assert_eq!(attendance.next_kind, ClockKind::ClockIn);
         assert_eq!(attendance.worked_seconds, None);
+        assert_eq!(attendance.current_location_id, None);
         assert_eq!(attendance.locations[0].name, "Office");
+    }
+
+    #[test]
+    fn reads_the_place_a_person_is_clocked_in_at() {
+        let state = page_state_in(
+            r#"{"attendance":{"nextKind":"clock_out","locations":[],"asksFirst":false,"currentLocationID":"office"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            state.attendance.unwrap().current_location_id.as_deref(),
+            Some("office")
+        );
     }
 
     #[test]

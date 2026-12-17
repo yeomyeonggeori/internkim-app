@@ -1,0 +1,199 @@
+use crate::{macos_window_lifecycle::show_main_window, menu_bar_section_views};
+use serde::{Deserialize, Serialize};
+use tauri::{App, AppHandle, Emitter, Listener, Runtime};
+
+pub const SECTIONS_EVENT: &str = "menu-bar://sections";
+pub const OPEN_EVENT: &str = "menu-bar://open";
+const MAIN_WINDOW_LABEL: &str = "main";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tone {
+    Quiet,
+    Accent,
+    Urgent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Marker {
+    Dot {
+        #[serde(rename = "isFilled")]
+        is_filled: bool,
+    },
+    Badge {
+        text: String,
+        tone: Tone,
+    },
+    Time {
+        text: String,
+        tone: Tone,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Note {
+    pub text: String,
+    pub tone: Tone,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Row {
+    pub id: String,
+    pub marker: Marker,
+    pub title: String,
+    pub is_strong: bool,
+    pub note: Option<Note>,
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Section {
+    pub id: String,
+    pub title: String,
+    pub see_all: Option<String>,
+    pub empty_text: Option<String>,
+    pub rows: Vec<Row>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SectionsPayload {
+    sections: Vec<Section>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OpenRequest {
+    pub section: String,
+    #[serde(rename = "rowID")]
+    pub row_id: Option<String>,
+}
+
+pub fn follow_the_page<R: Runtime>(app: &App<R>) {
+    let handle = app.handle().clone();
+    app.listen_any(SECTIONS_EVENT, move |event| {
+        let Some(sections) = sections_in(event.payload()) else {
+            return eprintln!(
+                "the page sent menu bar sections the menu bar cannot read: {}",
+                event.payload()
+            );
+        };
+        let shown = handle.run_on_main_thread(move || menu_bar_section_views::show(sections));
+        if let Err(error) = shown {
+            eprintln!("the menu bar kept its old sections: {error}");
+        }
+    });
+}
+
+pub fn open<R: Runtime>(app: &AppHandle<R>, request: OpenRequest) {
+    show_main_window(app);
+    if let Err(error) = app.emit_to(MAIN_WINDOW_LABEL, OPEN_EVENT, &request) {
+        eprintln!(
+            "the page was not asked to open the {} section: {error}",
+            request.section
+        );
+    }
+}
+
+fn sections_in(payload: &str) -> Option<Vec<Section>> {
+    serde_json::from_str::<SectionsPayload>(payload)
+        .ok()
+        .map(|payload| payload.sections)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_every_marker_the_page_can_send() {
+        let sections = sections_in(
+            r#"{"sections":[{"id":"runs","title":"김인턴에게 맡긴 일","seeAll":"모두 보기","emptyText":null,"rows":[
+                {"id":"run-1","marker":{"kind":"dot","isFilled":true},"title":"주간 보고서 정리","isStrong":true,"note":{"text":"완료","tone":"accent"},"detail":"보고서 초안 쓰는 중"},
+                {"id":"task-1","marker":{"kind":"badge","text":"진행","tone":"accent"},"title":"고객사 제안서","isStrong":false,"note":{"text":"오늘까지","tone":"urgent"},"detail":null},
+                {"id":"event-1","marker":{"kind":"time","text":"15:00","tone":"quiet"},"title":"주간 회의","isStrong":false,"note":null,"detail":"46분 뒤"}
+            ]}]}"#,
+        )
+        .unwrap();
+        let section = &sections[0];
+        assert_eq!(section.id, "runs");
+        assert_eq!(section.see_all.as_deref(), Some("모두 보기"));
+        assert_eq!(section.empty_text, None);
+        let markers: Vec<&Marker> = section.rows.iter().map(|row| &row.marker).collect();
+        assert_eq!(
+            markers,
+            vec![
+                &Marker::Dot { is_filled: true },
+                &Marker::Badge {
+                    text: "진행".into(),
+                    tone: Tone::Accent
+                },
+                &Marker::Time {
+                    text: "15:00".into(),
+                    tone: Tone::Quiet
+                },
+            ]
+        );
+        assert!(section.rows[0].is_strong);
+        assert_eq!(
+            section.rows[1].note,
+            Some(Note {
+                text: "오늘까지".into(),
+                tone: Tone::Urgent
+            })
+        );
+        assert_eq!(section.rows[2].detail.as_deref(), Some("46분 뒤"));
+    }
+
+    #[test]
+    fn an_empty_list_removes_every_section() {
+        assert_eq!(sections_in(r#"{"sections":[]}"#), Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_section_without_rows_keeps_its_empty_text() {
+        let sections = sections_in(
+            r#"{"sections":[{"id":"events","title":"오늘 일정","seeAll":null,"emptyText":"오늘 남은 일정이 없어요","rows":[]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            sections[0].empty_text.as_deref(),
+            Some("오늘 남은 일정이 없어요")
+        );
+        assert!(sections[0].rows.is_empty());
+    }
+
+    #[test]
+    fn an_unknown_marker_or_tone_is_refused() {
+        assert!(sections_in(
+            r#"{"sections":[{"id":"work","title":"t","seeAll":null,"emptyText":null,"rows":[{"id":"a","marker":{"kind":"star"},"title":"t","isStrong":false,"note":null,"detail":null}]}]}"#
+        )
+        .is_none());
+        assert!(sections_in(
+            r#"{"sections":[{"id":"work","title":"t","seeAll":null,"emptyText":null,"rows":[{"id":"a","marker":{"kind":"badge","text":"x","tone":"loud"},"title":"t","isStrong":false,"note":null,"detail":null}]}]}"#
+        )
+        .is_none());
+        assert!(sections_in("{}").is_none());
+    }
+
+    #[test]
+    fn an_open_request_carries_the_names_the_page_reads() {
+        let row = OpenRequest {
+            section: "work".into(),
+            row_id: Some("task-1".into()),
+        };
+        assert_eq!(
+            serde_json::to_string(&row).unwrap(),
+            r#"{"section":"work","rowID":"task-1"}"#
+        );
+        let section = OpenRequest {
+            section: "events".into(),
+            row_id: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&section).unwrap(),
+            r#"{"section":"events","rowID":null}"#
+        );
+    }
+}

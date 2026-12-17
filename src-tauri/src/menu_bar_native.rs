@@ -1,5 +1,8 @@
-use crate::menu_bar::{
-    versions_text, worked_text, Action, Attendance, ClockKind, Version, Wording,
+use crate::{
+    menu_bar::{versions_text, worked_text, Action, Attendance, ClockKind, Version, Wording},
+    menu_bar_icon,
+    menu_bar_move_row::MoveRow,
+    menu_bar_section_views,
 };
 use objc2::{
     define_class, msg_send,
@@ -18,16 +21,14 @@ use objc2_foundation::{
     NSAttributedString, NSData, NSDictionary, NSMutableAttributedString, NSPoint, NSRect,
     NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
 };
-use std::{cell::RefCell, time::Instant};
+use std::{cell::RefCell, rc::Rc, time::Instant};
 
-const MENU_BAR_ICON: &[u8] = include_bytes!("../plugins/desktop-control/icons/menu-bar.png");
 const APP_ICON: &[u8] = include_bytes!("../icons/menu-bar-header.png");
-const MENU_BAR_ICON_SIDE: f64 = 18.0;
 const APP_ICON_SIDE: f64 = 36.0;
 const COPY_SYMBOL: &str = "doc.on.doc";
 const SUBMENU_SYMBOL: &str = "chevron.right";
-const MENU_WIDTH: f64 = 260.0;
-const CONTENT_INSET: f64 = 14.0;
+pub const MENU_WIDTH: f64 = 310.0;
+pub const CONTENT_INSET: f64 = 14.0;
 const HEADER_HEIGHT: f64 = 52.0;
 const HEADER_TEXT_GAP: f64 = 10.0;
 const NAME_HEIGHT: f64 = 18.0;
@@ -68,7 +69,7 @@ impl Worked {
 }
 
 struct TargetState {
-    perform: Box<dyn Fn(Action)>,
+    perform: Rc<dyn Fn(Action)>,
     on_open: Box<dyn Fn()>,
     ticker: RefCell<Option<Retained<NSTimer>>>,
     versions_text: RefCell<String>,
@@ -175,6 +176,7 @@ struct MenuBar {
     clock_in: Retained<NSMenuItem>,
     clock_out: Retained<NSMenuItem>,
     clock_out_view: Retained<ClockOutView>,
+    move_row: MoveRow,
     clock_separator: Retained<NSMenuItem>,
     versions: Retained<NSMenuItem>,
     worked: RefCell<Option<Worked>>,
@@ -195,10 +197,11 @@ pub fn install(
     let Some(mtm) = MainThreadMarker::new() else {
         return eprintln!("the menu bar was not built: setup ran off the main thread");
     };
+    let perform: Rc<dyn Fn(Action)> = Rc::new(perform);
     let target = Target::new(
         mtm,
         TargetState {
-            perform: Box::new(perform),
+            perform: perform.clone(),
             on_open: Box::new(on_open),
             ticker: RefCell::new(None),
             versions_text: RefCell::new(versions_text(&versions)),
@@ -222,6 +225,7 @@ pub fn install(
     let clock_out_view = ClockOutView::new(mtm, wording.clock_out, target.clone());
     let clock_out = titled_item(mtm, wording.clock_out);
     clock_out.setView(Some(&clock_out_view));
+    let move_row = MoveRow::new(mtm, wording.move_location, perform.clone());
     let clock_separator = NSMenuItem::separatorItem(mtm);
     let versions_item = NSMenuItem::new(mtm);
     versions_item.setView(Some(&versions_view(mtm, &target, wording, &versions)));
@@ -232,6 +236,7 @@ pub fn install(
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&clock_in);
     menu.addItem(&clock_out);
+    menu.addItem(move_row.item());
     menu.addItem(&clock_separator);
     menu.addItem(&versions_item);
     menu.addItem(&NSMenuItem::separatorItem(mtm));
@@ -251,6 +256,7 @@ pub fn install(
     ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&action_item(mtm, &target, wording.quit, Action::Quit, "q"));
+    menu_bar_section_views::install(menu.clone(), clock_separator.clone(), perform);
     let status_item = status_item_with(mtm, &menu, wording);
     let menu_bar = MenuBar {
         _status_item: status_item,
@@ -260,6 +266,7 @@ pub fn install(
         clock_in,
         clock_out,
         clock_out_view,
+        move_row,
         clock_separator,
         versions: versions_item,
         worked: RefCell::new(None),
@@ -318,6 +325,7 @@ fn lay_out_attendance(mtm: MainThreadMarker, menu_bar: &MenuBar, attendance: Opt
         .clock_out
         .setHidden(next_kind != Some(&ClockKind::ClockOut));
     menu_bar.clock_separator.setHidden(next_kind.is_none());
+    menu_bar.move_row.show(mtm, attendance.as_ref());
     *menu_bar.worked.borrow_mut() = attendance
         .as_ref()
         .filter(|known| known.next_kind == ClockKind::ClockOut)
@@ -448,7 +456,7 @@ impl ClockOutView {
     }
 }
 
-fn draw_highlight(bounds: NSRect) {
+pub fn draw_highlight(bounds: NSRect) {
     let inset = NSRect::new(
         NSPoint::new(HIGHLIGHT_INSET, 0.0),
         NSSize::new(
@@ -534,11 +542,8 @@ fn status_item_with(
     let status_item =
         NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
     if let Some(button) = status_item.button(mtm) {
-        if let Some(icon) = image_of(MENU_BAR_ICON, MENU_BAR_ICON_SIDE) {
-            icon.setTemplate(true);
-            button.setImage(Some(&icon));
-        }
         button.setToolTip(Some(&NSString::from_str(wording.name)));
+        menu_bar_icon::install(mtm, button);
     }
     status_item.setMenu(Some(menu));
     status_item
@@ -794,6 +799,7 @@ mod tests {
             locations,
             asks_first: false,
             worked_seconds: None,
+            current_location_id: None,
         };
         assert_eq!(
             clock_in_location_ids(&attendance(Vec::new())),

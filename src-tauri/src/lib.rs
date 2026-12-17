@@ -3,13 +3,23 @@ mod app_update_menu;
 #[cfg(target_os = "macos")]
 mod language;
 #[cfg(target_os = "macos")]
+mod launch_at_login;
+#[cfg(target_os = "macos")]
 mod macos_relaunch;
 #[cfg(target_os = "macos")]
 mod macos_window_lifecycle;
 #[cfg(target_os = "macos")]
 mod menu_bar;
 #[cfg(target_os = "macos")]
+mod menu_bar_icon;
+#[cfg(target_os = "macos")]
+mod menu_bar_move_row;
+#[cfg(target_os = "macos")]
 mod menu_bar_native;
+#[cfg(target_os = "macos")]
+mod menu_bar_section_views;
+#[cfg(target_os = "macos")]
+mod menu_bar_sections;
 mod startup_url;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 mod web_view_recovery;
@@ -18,6 +28,8 @@ mod window_background;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    launch_at_login::exit_when_another_instance_runs();
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_opener::init())
@@ -28,6 +40,8 @@ pub fn run() {
             window_background::paint_every_window(app)?;
             #[cfg(target_os = "macos")]
             menu_bar::install(app)?;
+            #[cfg(target_os = "macos")]
+            launch_at_login::start(app);
             Ok(())
         })
         .on_page_load(startup_url::record_on_page_load)
@@ -48,9 +62,12 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(launch_at_login::plugin())
         .menu(app_update_menu::default_menu_with_update_check)
         .on_menu_event(app_update_menu::check_for_updates_on_click)
-        .on_window_event(macos_window_lifecycle::hide_main_window_instead_of_closing);
+        .on_window_event(macos_window_lifecycle::hide_main_window_instead_of_closing)
+        .on_window_event(launch_at_login::become_regular_on_focus)
+        .on_window_event(menu_bar_icon::redraw_on_appearance_change);
     #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
     let builder = builder
         .plugin(tauri_plugin_notifications::init())
