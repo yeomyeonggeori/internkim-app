@@ -98,6 +98,8 @@ targets:
         embed: true
       - target: NotificationService
         embed: true
+      - target: ShareExtension
+        embed: true
       - framework: libapp.a
         embed: false
       - sdk: CoreGraphics.framework
@@ -179,6 +181,74 @@ targets:
     dependencies:
       - sdk: Intents.framework
       - sdk: UserNotifications.framework
+  ShareExtension:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: ShareExtension
+        excludes: ["Info.plist", "*.entitlements"]
+      - path: Shared/AttendanceWidgetStore.swift
+      - path: ../../../assets/internkim.square.png
+        buildPhase: resources
+    info:
+      path: ShareExtension/Info.plist
+      properties:
+        AppIdentifierPrefix: $(DEVELOPMENT_TEAM).
+        CFBundleDisplayName: internkim
+        CFBundleShortVersionString: 0.1.0
+        CFBundleVersion: "0.1.0"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            IntentsSupported: [INSendMessageIntent]
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 5
+              NSExtensionActivationSupportsMovieWithMaxCount: 5
+              NSExtensionActivationSupportsFileWithMaxCount: 5
+    entitlements:
+      path: ShareExtension/ShareExtension.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.ai.intern.kim
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)ai.intern.kim
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ai.intern.kim.ShareExtension
+        PRODUCT_NAME: ShareExtension
+        DEVELOPMENT_TEAM: LJZ4ZSMBLZ
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: false
+        ARCHS: [arm64]
+        SKIP_INSTALL: true
+    dependencies:
+      - sdk: Intents.framework
+      - sdk: SwiftUI.framework
+  ShareExtensionTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: ShareExtensionTests
+      - path: ShareExtension/ShareRecipient.swift
+      - path: ShareExtension/ShareDestinationList.swift
+      - path: ShareExtension/ShareMessageInput.swift
+      - path: ShareExtension/ShareSendOutcome.swift
+      - path: ShareExtension/ShareConversationCache.swift
+      - path: ShareExtension/ShareSheetDetent.swift
+      - path: ShareExtension/ShareDeliveryRound.swift
+      - path: ShareExtension/ShareItemKind.swift
+      - path: Shared/AttendanceWidgetStore.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ai.intern.kim.ShareExtensionTests
+        DEVELOPMENT_TEAM: LJZ4ZSMBLZ
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: true
+    scheme:
+      testTargets: [ShareExtensionTests]
   AttendanceWidgetTests:
     type: bundle.unit-test
     platform: iOS
