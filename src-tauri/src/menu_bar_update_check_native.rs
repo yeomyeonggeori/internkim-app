@@ -1,16 +1,16 @@
 use crate::{
     menu_bar::Action,
-    menu_bar_native::{draw_highlight, CONTENT_INSET, MENU_WIDTH},
+    menu_bar_native::{draw_highlight, CONTENT_INSET, MENU_ITEM_HEIGHT, MENU_WIDTH},
     menu_bar_section_views::{draw_in_line, truncating_text},
+    menu_bar_update_check::ShownAttempt,
 };
 use objc2::{
     define_class, msg_send, rc::Retained, runtime::NSObject, DefinedClass, MainThreadMarker,
     MainThreadOnly,
 };
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSColor, NSControlSize, NSEvent, NSFont, NSMenuItem,
-    NSProgressIndicator, NSProgressIndicatorStyle, NSResponder, NSTextAlignment, NSTextField,
-    NSView,
+    NSAutoresizingMaskOptions, NSColor, NSControlSize, NSEvent, NSFont, NSProgressIndicator,
+    NSProgressIndicatorStyle, NSResponder, NSTextAlignment, NSTextField, NSView,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use std::{
@@ -18,7 +18,6 @@ use std::{
     rc::Rc,
 };
 
-const ROW_HEIGHT: f64 = 22.0;
 const SPINNER_SIDE: f64 = 16.0;
 const FINDING_WIDTH: f64 = 160.0;
 const FINDING_HEIGHT: f64 = 16.0;
@@ -44,7 +43,7 @@ define_class!(
 
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, _event: &NSEvent) {
-            (self.ivars().perform)(Action::CheckForUpdates);
+            (self.ivars().perform)(Action::CheckForUpdatesInMenu);
         }
     }
 );
@@ -55,7 +54,10 @@ impl UpdateCheckRowView {
         title: &'static str,
         perform: Rc<dyn Fn(Action)>,
     ) -> Retained<Self> {
-        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(MENU_WIDTH, ROW_HEIGHT));
+        let frame = NSRect::new(
+            NSPoint::new(0.0, 0.0),
+            NSSize::new(MENU_WIDTH, MENU_ITEM_HEIGHT),
+        );
         let this = Self::alloc(mtm).set_ivars(RowState { title, perform });
         let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         view.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
@@ -81,22 +83,18 @@ impl UpdateCheckRowView {
     }
 }
 
-pub fn update_check_item(
+pub fn update_check_view(
     mtm: MainThreadMarker,
     title: &'static str,
     perform: Rc<dyn Fn(Action)>,
-) -> Retained<NSMenuItem> {
-    let item = NSMenuItem::new(mtm);
-    item.setTitle(&NSString::from_str(title));
-    item.setEnabled(true);
-    item.setView(Some(&UpdateCheckRowView::new(mtm, title, perform)));
-    item
+) -> Retained<NSView> {
+    Retained::into_super(UpdateCheckRowView::new(mtm, title, perform))
 }
 
 struct Status {
     spinner: Retained<NSProgressIndicator>,
     finding: Retained<NSTextField>,
-    is_checking: Cell<bool>,
+    shown: Cell<ShownAttempt>,
 }
 
 impl Status {
@@ -104,7 +102,7 @@ impl Status {
         Self {
             spinner: spinner(mtm),
             finding: finding_label(mtm),
-            is_checking: Cell::new(false),
+            shown: Cell::new(ShownAttempt::idle()),
         }
     }
 
@@ -125,19 +123,22 @@ impl Status {
         ));
         view.addSubview(&self.finding);
         view.addSubview(&self.spinner);
-        if self.is_checking.get() {
+        if self.shown.get().is_checking() {
             unsafe { self.spinner.startAnimation(None) };
         }
     }
 
-    fn show_checking(&self) {
-        self.is_checking.set(true);
+    fn show_checking(&self, attempt: u64) {
+        self.shown.set(ShownAttempt::checking(attempt));
         self.finding.setStringValue(&NSString::new());
         unsafe { self.spinner.startAnimation(None) };
     }
 
-    fn show_finding(&self, text: Option<String>) {
-        self.is_checking.set(false);
+    fn show_finding(&self, attempt: u64, text: Option<String>) {
+        let Some(shown) = self.shown.get().found(attempt) else {
+            return;
+        };
+        self.shown.set(shown);
         unsafe { self.spinner.stopAnimation(None) };
         let text = text.unwrap_or_default();
         self.finding.setStringValue(&NSString::from_str(&text));
@@ -159,18 +160,18 @@ pub fn place_status_in(mtm: MainThreadMarker, view: &NSView, height: f64) {
     });
 }
 
-pub fn show_checking() {
+pub fn show_checking(attempt: u64) {
     STATUS.with_borrow(|slot| {
         if let Some(status) = slot {
-            status.show_checking();
+            status.show_checking(attempt);
         }
     });
 }
 
-pub fn show_finding(text: Option<String>) {
+pub fn show_finding(attempt: u64, text: Option<String>) {
     STATUS.with_borrow(|slot| {
         if let Some(status) = slot {
-            status.show_finding(text);
+            status.show_finding(attempt, text);
         }
     });
 }

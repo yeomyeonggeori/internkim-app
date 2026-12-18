@@ -42,13 +42,14 @@ const VERSION_PADDING: f64 = 4.0;
 const STATUS_SIDE: f64 = 24.0;
 const SECONDS_BETWEEN_TICKS: f64 = 1.0;
 
-const MENU_ITEM_HEIGHT: f64 = 22.0;
+pub const MENU_ITEM_HEIGHT: f64 = 22.0;
 const HIGHLIGHT_INSET: f64 = 5.0;
 const HIGHLIGHT_RADIUS: f64 = 5.0;
 
-const PLAIN_ACTIONS: [Action; 4] = [
+const PLAIN_ACTIONS: [Action; 5] = [
     Action::OpenApp,
     Action::ToggleDesktopControl,
+    Action::CheckForUpdates,
     Action::OpenSettings,
     Action::Quit,
 ];
@@ -233,11 +234,19 @@ pub fn install(
     menu.addItem(&clock_separator);
     menu.addItem(&versions_item);
     menu.addItem(&NSMenuItem::separatorItem(mtm));
-    menu.addItem(&menu_bar_update_check_native::update_check_item(
+    let update_check = action_item(
+        mtm,
+        &target,
+        wording.check_for_updates,
+        Action::CheckForUpdates,
+        "",
+    );
+    update_check.setView(Some(&menu_bar_update_check_native::update_check_view(
         mtm,
         wording.check_for_updates,
         perform.clone(),
-    ));
+    )));
+    menu.addItem(&update_check);
     menu.addItem(&action_item(
         mtm,
         &target,

@@ -1,4 +1,7 @@
-use crate::{app_update_menu, language::Language, menu_bar::Wording, menu_bar_update_check_native};
+use crate::{
+    app_update_menu, language::Language, macos_window_lifecycle::show_main_window,
+    menu_bar::Wording, menu_bar_update_check_native,
+};
 use serde::Deserialize;
 use std::{
     sync::{Mutex, MutexGuard, PoisonError},
@@ -19,6 +22,7 @@ enum Outcome {
     Available,
     Unreachable,
     Installing,
+    Ready,
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
@@ -32,6 +36,14 @@ enum Finding {
     Current,
     Unreachable,
     NewVersion(Option<String>),
+    Ready(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FollowUp {
+    Nothing,
+    Install,
+    ShowWindow,
 }
 
 impl Finding {
@@ -43,11 +55,16 @@ impl Finding {
                 Some(format!("{} {version}", wording.new_version))
             }
             Finding::NewVersion(None) => None,
+            Finding::Ready(version) => Some(format!("{version} {}", wording.installed)),
         }
     }
 
-    fn installs(&self) -> bool {
-        matches!(self, Finding::NewVersion(_))
+    fn follow_up(&self) -> FollowUp {
+        match self {
+            Finding::NewVersion(_) => FollowUp::Install,
+            Finding::Ready(_) => FollowUp::ShowWindow,
+            Finding::Current | Finding::Unreachable => FollowUp::Nothing,
+        }
     }
 }
 
@@ -74,8 +91,8 @@ impl UpdateCheck {
         self.checking
     }
 
-    fn settle(&mut self) -> bool {
-        self.checking.take().is_some()
+    fn settle(&mut self) -> Option<u64> {
+        self.checking.take()
     }
 
     fn time_out(&mut self, attempt: u64) -> bool {
@@ -84,6 +101,34 @@ impl UpdateCheck {
         }
         self.checking = None;
         true
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShownAttempt {
+    checking: Option<u64>,
+}
+
+impl ShownAttempt {
+    pub const fn idle() -> Self {
+        Self { checking: None }
+    }
+
+    pub fn is_checking(self) -> bool {
+        self.checking.is_some()
+    }
+
+    pub fn checking(attempt: u64) -> Self {
+        Self {
+            checking: Some(attempt),
+        }
+    }
+
+    pub fn found(self, attempt: u64) -> Option<Self> {
+        if self.checking != Some(attempt) {
+            return None;
+        }
+        Some(Self::idle())
     }
 }
 
@@ -97,7 +142,8 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
     let Some(attempt) = update_check().begin() else {
         return;
     };
-    let shown = app.run_on_main_thread(menu_bar_update_check_native::show_checking);
+    let shown =
+        app.run_on_main_thread(move || menu_bar_update_check_native::show_checking(attempt));
     if let Err(error) = shown {
         eprintln!("the menu bar did not show that it is checking for updates: {error}");
     }
@@ -108,7 +154,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
     thread::spawn(move || {
         thread::sleep(ANSWER_WAIT);
         if update_check().time_out(attempt) {
-            show_finding(&app, Finding::Unreachable);
+            show_finding(&app, attempt, Finding::Unreachable);
         }
     });
 }
@@ -123,21 +169,24 @@ pub fn follow_the_page<R: Runtime>(app: &App<R>) {
                 event.payload()
             );
         }
-        if !update_check().settle() {
+        let Some(attempt) = update_check().settle() else {
             return;
-        }
-        show_finding(&handle, finding_of(answer));
+        };
+        show_finding(&handle, attempt, finding_of(answer));
     });
 }
 
-fn show_finding<R: Runtime>(app: &AppHandle<R>, finding: Finding) {
+fn show_finding<R: Runtime>(app: &AppHandle<R>, attempt: u64, finding: Finding) {
     let text = finding.text(Wording::of(Language::of_this_computer()));
-    let shown = app.run_on_main_thread(move || menu_bar_update_check_native::show_finding(text));
+    let shown =
+        app.run_on_main_thread(move || menu_bar_update_check_native::show_finding(attempt, text));
     if let Err(error) = shown {
         eprintln!("the menu bar did not show what the update check found: {error}");
     }
-    if finding.installs() {
-        app_update_menu::check_for_updates(app);
+    match finding.follow_up() {
+        FollowUp::Install => app_update_menu::check_for_updates(app),
+        FollowUp::ShowWindow => show_main_window(app),
+        FollowUp::Nothing => {}
     }
 }
 
@@ -149,16 +198,15 @@ fn finding_of(answer: Option<Answer>) -> Finding {
     let Some(answer) = answer else {
         return Finding::Unreachable;
     };
+    let version = answer
+        .version
+        .map(|version| version.trim().to_string())
+        .filter(|version| !version.is_empty());
     match answer.outcome {
         Outcome::Current => Finding::Current,
         Outcome::Unreachable => Finding::Unreachable,
-        Outcome::Available | Outcome::Installing => {
-            let version = answer
-                .version
-                .map(|version| version.trim().to_string())
-                .filter(|version| !version.is_empty());
-            Finding::NewVersion(version)
-        }
+        Outcome::Available | Outcome::Installing => Finding::NewVersion(version),
+        Outcome::Ready => version.map_or(Finding::Unreachable, Finding::Ready),
     }
 }
 
@@ -175,17 +223,17 @@ mod tests {
         let mut check = UpdateCheck::idle();
         assert_eq!(check.begin(), Some(1));
         assert_eq!(check.begin(), None);
-        assert!(check.settle());
+        assert_eq!(check.settle(), Some(1));
         assert_eq!(check.begin(), Some(2));
     }
 
     #[test]
     fn an_answer_counts_once_and_only_while_checking() {
         let mut check = UpdateCheck::idle();
-        assert!(!check.settle());
+        assert_eq!(check.settle(), None);
         let attempt = check.begin().unwrap();
-        assert!(check.settle());
-        assert!(!check.settle());
+        assert_eq!(check.settle(), Some(attempt));
+        assert_eq!(check.settle(), None);
         assert!(!check.time_out(attempt));
     }
 
@@ -193,11 +241,22 @@ mod tests {
     fn a_wait_from_an_earlier_click_does_not_end_a_later_one() {
         let mut check = UpdateCheck::idle();
         let earlier = check.begin().unwrap();
-        assert!(check.settle());
+        assert_eq!(check.settle(), Some(earlier));
         let later = check.begin().unwrap();
         assert!(!check.time_out(earlier));
         assert!(check.time_out(later));
-        assert!(!check.settle());
+        assert_eq!(check.settle(), None);
+    }
+
+    #[test]
+    fn a_finding_of_an_earlier_attempt_leaves_a_later_spinner_turning() {
+        let shown = ShownAttempt::checking(2);
+        assert_eq!(shown.found(1), None);
+        assert!(shown.is_checking());
+        let settled = shown.found(2).unwrap();
+        assert!(!settled.is_checking());
+        assert_eq!(settled.found(2), None);
+        assert_eq!(ShownAttempt::idle().found(1), None);
     }
 
     #[test]
@@ -222,6 +281,23 @@ mod tests {
             finding_in(r#"{"outcome":"available","version":""}"#),
             Finding::NewVersion(None)
         );
+        assert_eq!(
+            finding_in(r#"{"outcome":"ready","version":" 0.0.13 "}"#),
+            Finding::Ready("0.0.13".into())
+        );
+    }
+
+    #[test]
+    fn a_ready_answer_without_a_version_counts_as_unreachable() {
+        assert_eq!(
+            finding_in(r#"{"outcome":"ready","version":"  "}"#),
+            Finding::Unreachable
+        );
+        assert_eq!(
+            finding_in(r#"{"outcome":"ready","version":null}"#),
+            Finding::Unreachable
+        );
+        assert_eq!(finding_in(r#"{"outcome":"ready"}"#), Finding::Unreachable);
     }
 
     #[test]
@@ -250,13 +326,28 @@ mod tests {
             Some("New version 0.0.13")
         );
         assert_eq!(Finding::NewVersion(None).text(english), None);
+        assert_eq!(
+            Finding::Ready("0.0.13".into()).text(english).as_deref(),
+            Some("0.0.13 installed")
+        );
+        assert_eq!(
+            Finding::Ready("0.0.13".into()).text(korean).as_deref(),
+            Some("0.0.13 설치됨")
+        );
     }
 
     #[test]
-    fn only_a_new_version_goes_on_to_install() {
-        assert!(Finding::NewVersion(None).installs());
-        assert!(Finding::NewVersion(Some("0.0.13".into())).installs());
-        assert!(!Finding::Current.installs());
-        assert!(!Finding::Unreachable.installs());
+    fn only_a_new_version_installs_and_only_a_ready_one_shows_the_window() {
+        assert_eq!(Finding::NewVersion(None).follow_up(), FollowUp::Install);
+        assert_eq!(
+            Finding::NewVersion(Some("0.0.13".into())).follow_up(),
+            FollowUp::Install
+        );
+        assert_eq!(
+            Finding::Ready("0.0.13".into()).follow_up(),
+            FollowUp::ShowWindow
+        );
+        assert_eq!(Finding::Current.follow_up(), FollowUp::Nothing);
+        assert_eq!(Finding::Unreachable.follow_up(), FollowUp::Nothing);
     }
 }
