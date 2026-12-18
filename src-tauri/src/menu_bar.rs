@@ -1,8 +1,7 @@
 use crate::{
-    app_update_menu,
     language::Language,
     macos_window_lifecycle::show_main_window,
-    menu_bar_icon, menu_bar_native, menu_bar_sections, startup_url,
+    menu_bar_icon, menu_bar_native, menu_bar_sections, menu_bar_update_check, startup_url,
     voice_composer::{ask_phase_in, Ask, AskPhase, ASK_EVENT, ASK_STATE_EVENT},
     voice_composer_native,
 };
@@ -43,8 +42,10 @@ pub struct Wording {
     pub clock_in: &'static str,
     pub clock_out: &'static str,
     pub move_location: &'static str,
-    pub copy: &'static str,
     pub check_for_updates: &'static str,
+    pub up_to_date: &'static str,
+    pub could_not_check: &'static str,
+    pub new_version: &'static str,
     pub settings: &'static str,
     pub quit: &'static str,
     pub ask_placeholder: &'static str,
@@ -63,8 +64,10 @@ impl Wording {
                 clock_in: "출근",
                 clock_out: "퇴근",
                 move_location: "근무지 이동",
-                copy: "복사",
                 check_for_updates: "업데이트 확인…",
+                up_to_date: "최신 버전이에요",
+                could_not_check: "확인하지 못했어요",
+                new_version: "새 버전",
                 settings: "설정…",
                 quit: "Intern Kim 종료",
                 ask_placeholder: "김인턴에게 물어보기",
@@ -79,8 +82,10 @@ impl Wording {
                 clock_in: "Clock In",
                 clock_out: "Clock Out",
                 move_location: "Change Work Location",
-                copy: "Copy",
                 check_for_updates: "Check for Updates…",
+                up_to_date: "Up to date",
+                could_not_check: "Couldn't check",
+                new_version: "New version",
                 settings: "Settings…",
                 quit: "Quit Intern Kim",
                 ask_placeholder: "Ask Intern Kim",
@@ -155,6 +160,7 @@ pub fn install<R: Runtime>(app: &App<R>) -> tauri::Result<()> {
     follow_the_page(app, app_version);
     menu_bar_sections::follow_the_page(app);
     menu_bar_icon::follow_the_page(app);
+    menu_bar_update_check::follow_the_page(app);
     follow_the_answer(app);
     Ok(())
 }
@@ -248,14 +254,6 @@ fn versions_of(app_version: &str, host_version: Option<String>) -> Vec<Version> 
     std::iter::once(app).chain(host).collect()
 }
 
-pub fn versions_text(versions: &[Version]) -> String {
-    versions
-        .iter()
-        .map(|version| format!("{} {}", version.label, version.number))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 pub fn worked_text(seconds: u64) -> String {
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     format!("{hours}:{minutes:02}:{seconds:02}")
@@ -265,7 +263,7 @@ fn perform<R: Runtime>(app: &AppHandle<R>, action: Action) {
     match action {
         Action::OpenApp => show_main_window(app),
         Action::ToggleDesktopControl => toggle_desktop_control(app),
-        Action::CheckForUpdates => app_update_menu::check_for_updates(app),
+        Action::CheckForUpdates => menu_bar_update_check::start(app),
         Action::OpenSettings => open_settings(app),
         Action::Quit => app.exit(0),
         Action::ClockOut => ask_the_page_to_clock(app, "clock_out", ""),
@@ -319,13 +317,18 @@ mod tests {
 
     #[test]
     fn the_host_row_appears_once_the_page_has_sent_a_version() {
+        let app = Version {
+            label: APP_LABEL,
+            number: "1.2.3".to_string(),
+        };
+        let host = Version {
+            label: HOST_LABEL,
+            number: "0.0.2+3".to_string(),
+        };
+        assert_eq!(versions_of("1.2.3", None), vec![app.clone()]);
         assert_eq!(
-            versions_text(&versions_of("1.2.3", None)),
-            "Intern Kim 1.2.3"
-        );
-        assert_eq!(
-            versions_text(&versions_of("1.2.3", Some("0.0.2+3".to_string()))),
-            "Intern Kim 1.2.3\nhost 0.0.2+3"
+            versions_of("1.2.3", Some("0.0.2+3".to_string())),
+            vec![app, host]
         );
     }
 

@@ -23,6 +23,10 @@ mod menu_bar_section_views;
 #[cfg(target_os = "macos")]
 mod menu_bar_sections;
 #[cfg(target_os = "macos")]
+mod menu_bar_update_check;
+#[cfg(target_os = "macos")]
+mod menu_bar_update_check_native;
+#[cfg(target_os = "macos")]
 mod motion;
 mod startup_url;
 #[cfg(target_os = "macos")]
