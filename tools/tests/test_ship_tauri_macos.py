@@ -38,5 +38,22 @@ class SigningTheBundledPrograms(unittest.TestCase):
             )
 
 
+class WhatTheProvisioningProfileMustGrant(unittest.TestCase):
+    PUSH = "com.apple.developer.aps-environment"
+    MICROPHONE = "com.apple.security.device.audio-input"
+
+    def test_an_entitlement_the_profile_lacks_is_a_gap(self) -> None:
+        self.assertEqual(ship_tauri_macos.profile_gaps({}, {self.PUSH: "production"}), [self.PUSH])
+
+    def test_an_entitlement_the_profile_grants_another_value_for_is_a_gap(self) -> None:
+        self.assertEqual(ship_tauri_macos.profile_gaps({self.PUSH: "development"}, {self.PUSH: "production"}), [self.PUSH])
+
+    def test_an_entitlement_the_profile_grants_is_no_gap(self) -> None:
+        self.assertEqual(ship_tauri_macos.profile_gaps({self.PUSH: "production"}, {self.PUSH: "production"}), [])
+
+    def test_a_hardened_runtime_entitlement_needs_no_profile(self) -> None:
+        self.assertEqual(ship_tauri_macos.profile_gaps({}, {self.MICROPHONE: True, JIT: True}), [])
+
+
 if __name__ == "__main__":
     unittest.main()

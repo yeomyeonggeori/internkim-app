@@ -60,6 +60,7 @@ TEAM_KEY = "com.apple.developer.team-identifier"
 PUSH_ENVIRONMENT_KEY = "com.apple.developer.aps-environment"
 IDENTITY_KIND = "Developer ID Application"
 ANY_VALUE = "*"
+HARDENED_RUNTIME_PREFIX = "com.apple.security."
 PROVISIONING_PROFILE_VARIABLE = "MACOS_PROVISIONING_PROFILE_BASE64"
 SIGNING_INPUT_VARIABLES = (PROVISIONING_PROFILE_VARIABLE, CERTIFICATE_VARIABLE, CERTIFICATE_PASSWORD_VARIABLE)
 
@@ -89,9 +90,17 @@ def grants(granted: object, declared: object) -> bool:
     return False
 
 
+def needs_a_profile(key: str) -> bool:
+    return not key.startswith(HARDENED_RUNTIME_PREFIX)
+
+
+def profile_gaps(granted: dict, declared: dict) -> list[str]:
+    restricted = {key: value for key, value in declared.items() if needs_a_profile(key)}
+    return [key for key, value in restricted.items() if key not in granted or not grants(granted[key], value)]
+
+
 def refuse_a_profile_that_grants_less(profile: Path, declared: dict, scratch: Path) -> None:
-    granted = profile_entitlements(profile, scratch)
-    gaps = [key for key, value in declared.items() if key not in granted or not grants(granted[key], value)]
+    gaps = profile_gaps(profile_entitlements(profile, scratch), declared)
     if gaps:
         raise ShipFailure(f"the provisioning profile in {PROVISIONING_PROFILE_VARIABLE} does not grant what the app declares, so macOS would refuse to start it:\n" + "\n".join(gaps))
 
