@@ -2,7 +2,7 @@ use crate::{
     menu_bar::{worked_text, Action, Attendance, ClockKind, Version, Wording},
     menu_bar_icon,
     menu_bar_move_row::MoveRow,
-    menu_bar_section_views, menu_bar_update_check_native,
+    menu_bar_section_panel, menu_bar_section_views, menu_bar_update_check_native,
 };
 use crate::{voice_composer::Ask, voice_composer_native};
 use objc2::{
@@ -134,6 +134,7 @@ define_class!(
                 ticker.invalidate();
             }
             voice_composer_native::menu_closed();
+            menu_bar_section_panel::menu_closed();
         }
     }
 );

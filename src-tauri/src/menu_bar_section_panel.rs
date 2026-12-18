@@ -43,6 +43,10 @@ pub fn sections_to_apply(sections: Vec<Section>) -> Option<Vec<Section>> {
     SECTION_HOLD.with_borrow_mut(|hold| hold.receive(sections))
 }
 
+pub fn menu_closed() {
+    SECTION_HOLD.with_borrow_mut(SectionHold::every_panel_closed);
+}
+
 #[derive(Default)]
 struct SectionHold {
     open_panels: usize,
@@ -65,6 +69,10 @@ impl SectionHold {
 
     fn panel_closed(&mut self) {
         self.open_panels = self.open_panels.saturating_sub(1);
+    }
+
+    fn every_panel_closed(&mut self) {
+        self.open_panels = 0;
     }
 
     fn release(&mut self) -> Option<Vec<Section>> {
@@ -482,6 +490,16 @@ mod tests {
         let mut titled = section(Some("모두 보기"), rows(1));
         titled.title = title.into();
         vec![titled]
+    }
+
+    #[test]
+    fn a_closed_menu_ends_a_hold_whose_panel_never_reported_closing() {
+        let mut hold = SectionHold::default();
+        hold.panel_opened();
+        assert_eq!(hold.receive(titled("열린 동안")), None);
+        hold.every_panel_closed();
+        assert_eq!(hold.receive(titled("닫힌 뒤")), Some(titled("닫힌 뒤")));
+        assert_eq!(hold.release(), None);
     }
 
     #[test]
