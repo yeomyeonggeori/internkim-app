@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
 
 pub const ASK_EVENT: &str = "menu-bar://ask";
 pub const ASK_STATE_EVENT: &str = "menu-bar://ask-state";
+pub const HAND_OFF: Duration = Duration::from_secs(4);
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,6 +74,10 @@ pub enum Activity {
     Failed,
 }
 
+pub fn hand_off_lapsed(handed_at: Option<Instant>, now: Instant) -> bool {
+    handed_at.is_some_and(|handed_at| now.duration_since(handed_at) >= HAND_OFF)
+}
+
 pub fn button_for(activity: Activity, has_text: bool, speech: Speech) -> Button {
     match activity {
         Activity::Recording => Button::Stop,
@@ -116,6 +122,14 @@ mod tests {
             button_for(Activity::Working, true, Speech::Ready),
             Button::Waiting
         );
+    }
+
+    #[test]
+    fn an_ask_the_page_never_took_lapses_after_the_hand_off() {
+        let handed_at = Instant::now();
+        assert!(!hand_off_lapsed(Some(handed_at), handed_at + HAND_OFF / 2));
+        assert!(hand_off_lapsed(Some(handed_at), handed_at + HAND_OFF));
+        assert!(!hand_off_lapsed(None, handed_at + HAND_OFF * 2));
     }
 
     #[test]
