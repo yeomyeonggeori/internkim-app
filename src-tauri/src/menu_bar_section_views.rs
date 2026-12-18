@@ -1,29 +1,32 @@
 use crate::{
-    menu_bar::Action,
-    menu_bar_native::{
-        draw_highlight, submenu_chevron, CONTENT_INSET, MENU_WIDTH, SUBMENU_SYMBOL_SIDE,
-    },
-    menu_bar_section_panel,
-    menu_bar_sections::{BadgeVariant, Marker, Note, OpenRequest, Row, Section, Tone},
+    menu_bar::{worked_text, Action},
+    menu_bar_native::{draw_highlight, CONTENT_INSET, MENU_WIDTH},
+    menu_bar_sections::{BadgeVariant, Icon, Marker, OpenRequest, Row, Section, Tone},
 };
 use objc2::{
     define_class, msg_send,
-    rc::Retained,
+    rc::{Retained, Weak},
     runtime::{AnyObject, NSObject},
     DefinedClass, MainThreadMarker, MainThreadOnly,
 };
 use objc2_app_kit::{
     NSAccessibility, NSAttributedStringNSStringDrawing, NSAutoresizingMaskOptions, NSBezierPath,
-    NSColor, NSEvent, NSFont, NSFontAttributeName, NSFontWeightMedium, NSFontWeightRegular,
-    NSFontWeightSemibold, NSForegroundColorAttributeName, NSImageView, NSLineBreakMode, NSMenu,
-    NSMenuItem, NSMutableParagraphStyle, NSParagraphStyleAttributeName, NSResponder, NSView,
+    NSColor, NSCompositingOperation, NSControlSize, NSEvent, NSFont, NSFontAttributeName,
+    NSFontWeightRegular, NSFontWeightSemibold, NSForegroundColorAttributeName, NSImage,
+    NSImageSymbolConfiguration, NSLineBreakMode, NSMenu, NSMenuItem, NSMutableParagraphStyle,
+    NSParagraphStyleAttributeName, NSProgressIndicator, NSProgressIndicatorStyle, NSResponder,
+    NSView,
 };
 use objc2_foundation::{NSAttributedString, NSDictionary, NSPoint, NSRect, NSSize, NSString};
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 const HEADER_HEIGHT: f64 = 22.0;
 const EMPTY_HEIGHT: f64 = 24.0;
-const ROW_PADDING: f64 = 5.0;
+const ROW_PADDING: f64 = 3.0;
 const TITLE_LINE_HEIGHT: f64 = 16.0;
 const DETAIL_GAP: f64 = 1.0;
 const DETAIL_LINE_HEIGHT: f64 = 15.0;
@@ -33,50 +36,37 @@ const DETAIL_FONT_SIZE: f64 = 12.0;
 const NOTE_FONT_SIZE: f64 = 11.0;
 const MARKER_GAP: f64 = 10.0;
 const NOTE_GAP: f64 = 8.0;
-const DOT_DIAMETER: f64 = 8.0;
-const RING_WIDTH: f64 = 1.5;
-const BADGE_HEIGHT: f64 = 16.0;
-const BADGE_PADDING: f64 = 6.0;
-const BADGE_MIN_WIDTH: f64 = 34.0;
-const BADGE_RADIUS: f64 = 6.0;
-const BADGE_BORDER_WIDTH: f64 = 1.0;
-const BADGE_BORDER_OPACITY: f64 = 0.5;
-const BADGE_OUTLINE_OPACITY: f64 = 0.2;
-const BADGE_SECONDARY_OPACITY: f64 = 0.08;
-const BADGE_DESTRUCTIVE_OPACITY: f64 = 0.12;
-const BADGE_HIGHLIGHTED_OPACITY: f64 = 0.25;
 const BAR_WIDTH: f64 = 3.0;
 const BAR_GAP: f64 = 7.0;
 const TIME_WIDTH: f64 = 38.0;
+const ICON_WIDTH: f64 = 14.0;
+const ICON_POINT_SIZE: f64 = 11.0;
 
 enum Content {
-    Header {
-        section: String,
-        title: String,
-        see_all: Option<String>,
-        has_panel: bool,
-    },
-    Row {
-        section: String,
-        row: Row,
-    },
-    Empty {
-        text: String,
-    },
+    Header { title: String },
+    Row { section: String, row: Row },
+    More { section: String, label: String },
+    Empty { text: String },
 }
 
 impl Content {
+    fn is_timed(&self) -> bool {
+        matches!(self, Content::Row { row, .. } if row.started_at.is_some())
+    }
+
     fn height(&self) -> f64 {
         match self {
             Content::Header { .. } => HEADER_HEIGHT,
             Content::Row { row, .. } => row_height(row),
+            Content::More { .. } => ROW_PADDING * 2.0 + TITLE_LINE_HEIGHT,
             Content::Empty { .. } => EMPTY_HEIGHT,
         }
     }
 
     fn open_request(&self) -> Option<OpenRequest> {
         match self {
-            Content::Header { section, .. } => Some(OpenRequest {
+            Content::Header { .. } => None,
+            Content::More { section, .. } => Some(OpenRequest {
                 section: section.clone(),
                 row_id: None,
             }),
@@ -89,10 +79,34 @@ impl Content {
     }
 }
 
+thread_local! {
+    static TIMED_LINES: RefCell<Vec<Weak<SectionLineView>>> = const { RefCell::new(Vec::new()) };
+}
+
+pub fn redraw_timers() {
+    TIMED_LINES.with_borrow_mut(|lines| {
+        lines.retain(|line| {
+            let Some(view) = line.load() else {
+                return false;
+            };
+            view.setNeedsDisplay(true);
+            true
+        });
+    });
+}
+
+fn elapsed_text(started_at: i64) -> String {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as i64);
+    let seconds = (now - started_at).max(0) / 1000;
+    worked_text(seconds as u64)
+}
+
 struct LineState {
     content: Content,
     perform: Rc<dyn Fn(Action)>,
-    chevron: Option<Retained<NSImageView>>,
+    spinner: Option<Retained<NSProgressIndicator>>,
 }
 
 define_class!(
@@ -126,24 +140,20 @@ impl SectionLineView {
             NSPoint::new(0.0, 0.0),
             NSSize::new(MENU_WIDTH, content.height()),
         );
-        let chevron = matches!(
-            content,
-            Content::Header {
-                has_panel: true,
-                ..
-            }
-        )
-        .then(|| submenu_chevron(mtm, content.height()))
-        .flatten();
+        let spinner = live_spinner_for(mtm, &content);
         let this = Self::alloc(mtm).set_ivars(LineState {
             content,
             perform,
-            chevron: chevron.clone(),
+            spinner: spinner.clone(),
         });
         let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         view.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
-        if let Some(chevron) = &chevron {
-            view.addSubview(chevron);
+        if let Some(spinner) = &spinner {
+            view.addSubview(spinner);
+            unsafe { spinner.startAnimation(None) };
+        }
+        if view.ivars().content.is_timed() {
+            TIMED_LINES.with_borrow_mut(|lines| lines.push(Weak::from_retained(&view)));
         }
         view
     }
@@ -169,34 +179,23 @@ impl SectionLineView {
         if is_highlighted {
             draw_highlight(bounds);
         }
-        let palette = Palette { is_highlighted };
+        let palette = Palette {
+            is_highlighted,
+            animates_spinner: self.ivars().spinner.is_some(),
+        };
         let width = bounds.size.width;
-        if let Some(chevron) = &self.ivars().chevron {
-            chevron.setContentTintColor(Some(&palette.secondary()));
-        }
         match &self.ivars().content {
-            Content::Header {
-                title,
-                see_all,
-                has_panel,
-                ..
-            } => {
-                let chevron_room = if *has_panel {
-                    SUBMENU_SYMBOL_SIDE + NOTE_GAP
-                } else {
-                    0.0
-                };
-                let right = width - CONTENT_INSET - chevron_room;
-                draw_header(title, see_all.as_deref(), right, &palette)
-            }
+            Content::Header { title, .. } => draw_header(title, width - CONTENT_INSET, &palette),
+            Content::More { label, .. } => draw_more(label, width - CONTENT_INSET, &palette),
             Content::Row { row, .. } => draw_row(row, width, bounds.size.height, &palette),
             Content::Empty { text } => draw_empty(text, width, &palette),
         }
     }
 }
 
-pub(crate) struct Palette {
-    pub(crate) is_highlighted: bool,
+struct Palette {
+    is_highlighted: bool,
+    animates_spinner: bool,
 }
 
 impl Palette {
@@ -215,10 +214,6 @@ impl Palette {
         self.or_selected(NSColor::secondaryLabelColor())
     }
 
-    fn accent(&self) -> Retained<NSColor> {
-        self.or_selected(NSColor::systemBlueColor())
-    }
-
     fn tone(&self, tone: Tone) -> Retained<NSColor> {
         self.or_selected(match tone {
             Tone::Quiet => NSColor::secondaryLabelColor(),
@@ -227,32 +222,26 @@ impl Palette {
         })
     }
 
-    fn badge(&self, tone: Tone, variant: Option<BadgeVariant>) -> BadgePaint {
-        if self.is_highlighted {
-            return self.highlighted_badge(variant);
-        }
-        let label = NSColor::labelColor();
-        let red = NSColor::systemRedColor();
-        match variant {
-            None => BadgePaint::outlined(self.tone(tone), BADGE_BORDER_OPACITY),
-            Some(BadgeVariant::Outline) => BadgePaint::outlined(label, BADGE_OUTLINE_OPACITY),
-            Some(BadgeVariant::Default) => BadgePaint {
-                text: NSColor::textBackgroundColor(),
-                fill: Some(label),
-                border: None,
-            },
-            Some(BadgeVariant::Secondary) => BadgePaint::tinted(label, BADGE_SECONDARY_OPACITY),
-            Some(BadgeVariant::Destructive) => BadgePaint::tinted(red, BADGE_DESTRUCTIVE_OPACITY),
+    fn icon(&self, icon: Icon, marker: &Marker) -> Retained<NSColor> {
+        match (icon, marker) {
+            (Icon::Alert, _) => self.tone(Tone::Accent),
+            (Icon::X, _) => self.tone(Tone::Urgent),
+            (_, Marker::Badge { variant, .. }) => self.status(*variant),
+            _ => self.secondary(),
         }
     }
 
-    fn highlighted_badge(&self, variant: Option<BadgeVariant>) -> BadgePaint {
-        let selected = NSColor::selectedMenuItemTextColor();
+    fn note(&self, tone: Tone) -> Retained<NSColor> {
+        match tone {
+            Tone::Urgent => self.tone(tone),
+            _ => self.secondary(),
+        }
+    }
+
+    fn status(&self, variant: Option<BadgeVariant>) -> Retained<NSColor> {
         match variant {
-            None | Some(BadgeVariant::Outline) => {
-                BadgePaint::outlined(selected, BADGE_BORDER_OPACITY)
-            }
-            Some(_) => BadgePaint::tinted(selected, BADGE_HIGHLIGHTED_OPACITY),
+            Some(BadgeVariant::Destructive) => self.tone(Tone::Urgent),
+            _ => self.secondary(),
         }
     }
 
@@ -271,35 +260,10 @@ impl Palette {
     }
 }
 
-struct BadgePaint {
-    text: Retained<NSColor>,
-    fill: Option<Retained<NSColor>>,
-    border: Option<Retained<NSColor>>,
-}
-
-impl BadgePaint {
-    fn outlined(color: Retained<NSColor>, border_opacity: f64) -> Self {
-        Self {
-            border: Some(color.colorWithAlphaComponent(border_opacity)),
-            fill: None,
-            text: color,
-        }
-    }
-
-    fn tinted(color: Retained<NSColor>, fill_opacity: f64) -> Self {
-        Self {
-            fill: Some(color.colorWithAlphaComponent(fill_opacity)),
-            border: None,
-            text: color,
-        }
-    }
-}
-
 struct SectionMenu {
     menu: Retained<NSMenu>,
     anchor: Retained<NSMenuItem>,
     perform: Rc<dyn Fn(Action)>,
-    open_in_app: &'static str,
     shown: Vec<Section>,
     items: Vec<Retained<NSMenuItem>>,
 }
@@ -315,7 +279,7 @@ impl SectionMenu {
         let first = self.menu.indexOfItem(&self.anchor) + 1;
         let items: Vec<Retained<NSMenuItem>> = sections
             .iter()
-            .flat_map(|section| items_of(mtm, section, self.open_in_app, &self.perform))
+            .flat_map(|section| items_of(mtm, section, &self.perform))
             .collect();
         for (offset, item) in (0..).zip(&items) {
             self.menu.insertItem_atIndex(item, first + offset);
@@ -329,18 +293,12 @@ thread_local! {
     static SECTION_MENU: RefCell<Option<SectionMenu>> = const { RefCell::new(None) };
 }
 
-pub fn install(
-    menu: Retained<NSMenu>,
-    anchor: Retained<NSMenuItem>,
-    perform: Rc<dyn Fn(Action)>,
-    open_in_app: &'static str,
-) {
+pub fn install(menu: Retained<NSMenu>, anchor: Retained<NSMenuItem>, perform: Rc<dyn Fn(Action)>) {
     SECTION_MENU.with_borrow_mut(|slot| {
         *slot = Some(SectionMenu {
             menu,
             anchor,
             perform,
-            open_in_app,
             shown: Vec::new(),
             items: Vec::new(),
         });
@@ -349,9 +307,6 @@ pub fn install(
 
 pub fn show(sections: Vec<Section>) {
     let Some(mtm) = MainThreadMarker::new() else {
-        return;
-    };
-    let Some(sections) = menu_bar_section_panel::sections_to_apply(sections) else {
         return;
     };
     SECTION_MENU.with_borrow_mut(|slot| {
@@ -364,15 +319,10 @@ pub fn show(sections: Vec<Section>) {
 fn items_of(
     mtm: MainThreadMarker,
     section: &Section,
-    open_in_app: &'static str,
     perform: &Rc<dyn Fn(Action)>,
 ) -> Vec<Retained<NSMenuItem>> {
-    let has_panel = menu_bar_section_panel::has_panel(section);
     let header = Content::Header {
-        section: section.id.clone(),
         title: section.title.clone(),
-        see_all: section.see_all.clone(),
-        has_panel,
     };
     let rows = section.rows.iter().map(|row| {
         let content = Content::Row {
@@ -389,12 +339,17 @@ fn items_of(
             let content = Content::Empty { text: text.clone() };
             line_item(mtm, text, content, perform)
         });
+    let more = section.see_all.as_ref().map(|label| {
+        let content = Content::More {
+            section: section.id.clone(),
+            label: label.clone(),
+        };
+        line_item(mtm, label, content, perform)
+    });
     let header = line_item(mtm, &section.title, header, perform);
-    if has_panel {
-        menu_bar_section_panel::attach(mtm, &header, section, open_in_app, perform);
-    }
     std::iter::once(header)
         .chain(rows)
+        .chain(more)
         .chain(empty)
         .chain(std::iter::once(NSMenuItem::separatorItem(mtm)))
         .collect()
@@ -415,12 +370,19 @@ fn line_item(
     item
 }
 
-pub(crate) fn row_label(row: &Row) -> &str {
+fn row_label(row: &Row) -> &str {
     &row.title
 }
 
-pub(crate) fn row_height(row: &Row) -> f64 {
-    let detail = if row.detail.is_some() {
+fn row_height(row: &Row) -> f64 {
+    let has_end_time = matches!(
+        &row.marker,
+        Marker::Time {
+            end_text: Some(_),
+            ..
+        }
+    );
+    let detail = if row.detail.is_some() || has_end_time {
         DETAIL_GAP + DETAIL_LINE_HEIGHT
     } else {
         0.0
@@ -428,50 +390,71 @@ pub(crate) fn row_height(row: &Row) -> f64 {
     ROW_PADDING * 2.0 + TITLE_LINE_HEIGHT + detail
 }
 
-fn draw_header(title: &str, see_all: Option<&str>, right: f64, palette: &Palette) {
-    let see_all_left = see_all.map_or(right + NOTE_GAP, |see_all| {
-        let text = truncating_text(
-            see_all,
-            &font_of(HEADER_FONT_SIZE, Weight::Regular),
-            &palette.accent(),
-        );
-        let left = right - text.size().width;
-        draw_in_line(&text, left, text.size().width, 0.0, HEADER_HEIGHT);
-        left
-    });
+fn draw_more(label: &str, right: f64, palette: &Palette) {
+    let text_left = CONTENT_INSET;
+    let label = truncating_text(
+        label,
+        &font_of(TITLE_FONT_SIZE, Weight::Regular),
+        &palette.label(),
+    );
+    draw_in_line(
+        &label,
+        text_left,
+        right - text_left,
+        ROW_PADDING,
+        TITLE_LINE_HEIGHT,
+    );
+}
+
+fn draw_header(title: &str, right: f64, palette: &Palette) {
     let title = truncating_text(
         title,
         &font_of(HEADER_FONT_SIZE, Weight::Semibold),
         &palette.secondary(),
     );
-    let title_width = see_all_left - NOTE_GAP - CONTENT_INSET;
-    draw_in_line(&title, CONTENT_INSET, title_width, 0.0, HEADER_HEIGHT);
+    draw_in_line(
+        &title,
+        CONTENT_INSET,
+        right - CONTENT_INSET,
+        0.0,
+        HEADER_HEIGHT,
+    );
 }
 
-pub(crate) fn draw_row(row: &Row, width: f64, height: f64, palette: &Palette) {
-    let marker_width = draw_marker(&row.marker, row.is_strong, height, palette);
-    let text_left = CONTENT_INSET + marker_width + MARKER_GAP;
-    let note_left = row
-        .note
-        .as_ref()
-        .map_or(width - CONTENT_INSET + NOTE_GAP, |note| {
-            draw_note(note, width, palette)
+fn draw_row(row: &Row, width: f64, height: f64, palette: &Palette) {
+    let text_left = draw_marker(&row.marker, height, palette)
+        .map_or(CONTENT_INSET, |marker_width| {
+            CONTENT_INSET + marker_width + MARKER_GAP
         });
-    let weight = if row.is_strong {
-        Weight::Semibold
-    } else {
-        Weight::Regular
-    };
+    let mut right = width - CONTENT_INSET;
+    if let Some(started_at) = row.started_at {
+        right = draw_trailing(
+            &elapsed_text(started_at),
+            &timer_font(),
+            palette.secondary(),
+            right,
+        ) - NOTE_GAP;
+    } else if let Some(note) = &row.note {
+        right = draw_trailing(&note.text, &note_font(), palette.note(note.tone), right) - NOTE_GAP;
+    }
+    if let Marker::Badge {
+        text,
+        variant,
+        icon: None,
+        ..
+    } = &row.marker
+    {
+        right = draw_trailing(text, &note_font(), palette.status(*variant), right) - NOTE_GAP;
+    }
     let title = truncating_text(
         &row.title,
-        &font_of(TITLE_FONT_SIZE, weight),
+        &font_of(TITLE_FONT_SIZE, Weight::Regular),
         &palette.label(),
     );
-    let title_width = note_left - NOTE_GAP - text_left;
     draw_in_line(
         &title,
         text_left,
-        title_width,
+        right - text_left,
         ROW_PADDING,
         TITLE_LINE_HEIGHT,
     );
@@ -494,13 +477,9 @@ pub(crate) fn draw_row(row: &Row, width: f64, height: f64, palette: &Palette) {
     );
 }
 
-fn draw_note(note: &Note, width: f64, palette: &Palette) -> f64 {
-    let text = truncating_text(
-        &note.text,
-        &font_of(NOTE_FONT_SIZE, Weight::Regular),
-        &palette.tone(note.tone),
-    );
-    let left = width - CONTENT_INSET - text.size().width;
+fn draw_trailing(text: &str, font: &NSFont, color: Retained<NSColor>, right: f64) -> f64 {
+    let text = truncating_text(text, font, &color);
+    let left = right - text.size().width;
     draw_in_line(
         &text,
         left,
@@ -521,77 +500,113 @@ fn draw_empty(text: &str, width: f64, palette: &Palette) {
     draw_in_line(&text, CONTENT_INSET, text_width, 0.0, EMPTY_HEIGHT);
 }
 
-fn draw_marker(marker: &Marker, is_strong: bool, height: f64, palette: &Palette) -> f64 {
+fn draw_marker(marker: &Marker, height: f64, palette: &Palette) -> Option<f64> {
     match marker {
-        Marker::Dot { is_filled } => draw_dot(*is_filled, palette),
-        Marker::Badge {
+        Marker::Time {
             text,
+            end_text,
             tone,
-            variant,
-        } => draw_badge(text, &palette.badge(*tone, *variant)),
-        Marker::Time { text, tone } => draw_time(text, *tone, is_strong, height, palette),
+        } => Some(draw_time(text, end_text.as_deref(), *tone, height, palette)),
+        Marker::Dot { icon, .. } | Marker::Badge { icon, .. } => icon.map(|icon| {
+            draw_icon(icon, marker, palette);
+            ICON_WIDTH
+        }),
     }
 }
 
-fn draw_dot(is_filled: bool, palette: &Palette) -> f64 {
-    let top = ROW_PADDING + (TITLE_LINE_HEIGHT - DOT_DIAMETER) / 2.0;
-    let color = palette.accent();
-    if is_filled {
-        let rect = rect_of(CONTENT_INSET, top, DOT_DIAMETER, DOT_DIAMETER);
-        color.setFill();
-        NSBezierPath::bezierPathWithOvalInRect(rect).fill();
-        return DOT_DIAMETER;
+fn icon_of(marker: &Marker) -> Option<Icon> {
+    match marker {
+        Marker::Dot { icon, .. } | Marker::Badge { icon, .. } => *icon,
+        Marker::Time { .. } => None,
     }
-    let half_ring = RING_WIDTH / 2.0;
-    let side = DOT_DIAMETER - RING_WIDTH;
-    let ring = NSBezierPath::bezierPathWithOvalInRect(rect_of(
-        CONTENT_INSET + half_ring,
-        top + half_ring,
-        side,
-        side,
+}
+
+fn symbol_of(icon: Icon) -> Option<&'static str> {
+    match icon {
+        Icon::Check => Some("checkmark"),
+        Icon::X => Some("xmark"),
+        Icon::Pause => Some("pause"),
+        Icon::Loader | Icon::Spinner => Some("progress.indicator"),
+        Icon::Send => Some("paperplane"),
+        Icon::Calendar => Some("calendar"),
+        Icon::Alert => Some("exclamationmark"),
+        Icon::Unknown => None,
+    }
+}
+
+fn draw_icon(icon: Icon, marker: &Marker, palette: &Palette) {
+    if icon == Icon::Spinner && palette.animates_spinner {
+        return;
+    }
+    let Some(name) = symbol_of(icon) else {
+        return;
+    };
+    let Some(symbol) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+        &NSString::from_str(name),
+        None,
+    ) else {
+        return;
+    };
+    let size =
+        NSImageSymbolConfiguration::configurationWithPointSize_weight(ICON_POINT_SIZE, unsafe {
+            NSFontWeightRegular
+        });
+    let color =
+        NSImageSymbolConfiguration::configurationWithHierarchicalColor(&palette.icon(icon, marker));
+    let Some(image) =
+        symbol.imageWithSymbolConfiguration(&size.configurationByApplyingConfiguration(&color))
+    else {
+        return;
+    };
+    let image_size = image.size();
+    let rect = rect_of(
+        CONTENT_INSET + (ICON_WIDTH - image_size.width) / 2.0,
+        ROW_PADDING + (TITLE_LINE_HEIGHT - image_size.height) / 2.0,
+        image_size.width,
+        image_size.height,
+    );
+    unsafe {
+        image.drawInRect_fromRect_operation_fraction_respectFlipped_hints(
+            rect,
+            NSRect::ZERO,
+            NSCompositingOperation::SourceOver,
+            1.0,
+            true,
+            None,
+        )
+    };
+}
+
+fn live_spinner_for(
+    mtm: MainThreadMarker,
+    content: &Content,
+) -> Option<Retained<NSProgressIndicator>> {
+    let Content::Row { row, .. } = content else {
+        return None;
+    };
+    if icon_of(&row.marker) != Some(Icon::Spinner) {
+        return None;
+    }
+    let spinner = NSProgressIndicator::new(mtm);
+    spinner.setStyle(NSProgressIndicatorStyle::Spinning);
+    spinner.setControlSize(NSControlSize::Mini);
+    spinner.setIndeterminate(true);
+    spinner.setFrame(rect_of(
+        CONTENT_INSET + (ICON_WIDTH - ICON_POINT_SIZE) / 2.0,
+        ROW_PADDING + (TITLE_LINE_HEIGHT - ICON_POINT_SIZE) / 2.0,
+        ICON_POINT_SIZE,
+        ICON_POINT_SIZE,
     ));
-    ring.setLineWidth(RING_WIDTH);
-    color.setStroke();
-    ring.stroke();
-    DOT_DIAMETER
+    Some(spinner)
 }
 
-fn draw_badge(text: &str, paint: &BadgePaint) -> f64 {
-    let text = truncating_text(text, &font_of(NOTE_FONT_SIZE, Weight::Medium), &paint.text);
-    let text_width = text.size().width;
-    let badge_width = (text_width + 2.0 * BADGE_PADDING).max(BADGE_MIN_WIDTH);
-    let top = ROW_PADDING + (TITLE_LINE_HEIGHT - BADGE_HEIGHT) / 2.0;
-    if let Some(fill) = &paint.fill {
-        let shape = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
-            rect_of(CONTENT_INSET, top, badge_width, BADGE_HEIGHT),
-            BADGE_RADIUS,
-            BADGE_RADIUS,
-        );
-        fill.setFill();
-        shape.fill();
-    }
-    if let Some(border) = &paint.border {
-        let half_border = BADGE_BORDER_WIDTH / 2.0;
-        let outline = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
-            rect_of(
-                CONTENT_INSET + half_border,
-                top + half_border,
-                badge_width - BADGE_BORDER_WIDTH,
-                BADGE_HEIGHT - BADGE_BORDER_WIDTH,
-            ),
-            BADGE_RADIUS,
-            BADGE_RADIUS,
-        );
-        outline.setLineWidth(BADGE_BORDER_WIDTH);
-        border.setStroke();
-        outline.stroke();
-    }
-    let text_left = CONTENT_INSET + (badge_width - text_width) / 2.0;
-    draw_in_line(&text, text_left, text_width, top, BADGE_HEIGHT);
-    badge_width
-}
-
-fn draw_time(text: &str, tone: Tone, is_strong: bool, height: f64, palette: &Palette) -> f64 {
+fn draw_time(
+    text: &str,
+    end_text: Option<&str>,
+    tone: Tone,
+    height: f64,
+    palette: &Palette,
+) -> f64 {
     let bar = rect_of(
         CONTENT_INSET,
         ROW_PADDING,
@@ -601,30 +616,44 @@ fn draw_time(text: &str, tone: Tone, is_strong: bool, height: f64, palette: &Pal
     palette.bar(tone).setFill();
     let radius = BAR_WIDTH / 2.0;
     NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bar, radius, radius).fill();
-    let weight = if is_strong {
-        unsafe { NSFontWeightSemibold }
-    } else {
-        unsafe { NSFontWeightRegular }
-    };
+    let weight = unsafe { NSFontWeightRegular };
     let font = NSFont::monospacedDigitSystemFontOfSize_weight(TITLE_FONT_SIZE, weight);
     let text = truncating_text(text, &font, &palette.time(tone));
     let text_left = CONTENT_INSET + BAR_WIDTH + BAR_GAP;
     draw_in_line(&text, text_left, TIME_WIDTH, ROW_PADDING, TITLE_LINE_HEIGHT);
+    if let Some(end_text) = end_text {
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(DETAIL_FONT_SIZE, weight);
+        let end_text = truncating_text(end_text, &font, &palette.secondary());
+        let end_top = ROW_PADDING + TITLE_LINE_HEIGHT + DETAIL_GAP;
+        draw_in_line(
+            &end_text,
+            text_left,
+            TIME_WIDTH,
+            end_top,
+            DETAIL_LINE_HEIGHT,
+        );
+    }
     BAR_WIDTH + BAR_GAP + TIME_WIDTH
 }
 
 #[derive(Clone, Copy)]
 pub enum Weight {
     Regular,
-    Medium,
     Semibold,
+}
+
+fn note_font() -> Retained<NSFont> {
+    font_of(NOTE_FONT_SIZE, Weight::Regular)
+}
+
+fn timer_font() -> Retained<NSFont> {
+    NSFont::monospacedDigitSystemFontOfSize_weight(NOTE_FONT_SIZE, unsafe { NSFontWeightRegular })
 }
 
 pub fn font_of(size: f64, weight: Weight) -> Retained<NSFont> {
     let weight = unsafe {
         match weight {
             Weight::Regular => NSFontWeightRegular,
-            Weight::Medium => NSFontWeightMedium,
             Weight::Semibold => NSFontWeightSemibold,
         }
     };
@@ -666,35 +695,60 @@ mod tests {
     fn row(detail: Option<&str>) -> Row {
         Row {
             id: "task-1".into(),
-            marker: Marker::Dot { is_filled: false },
+            marker: Marker::Dot {
+                is_filled: false,
+                icon: None,
+            },
             title: "분기 예산 검토".into(),
             is_strong: false,
             note: None,
             detail: detail.map(str::to_string),
+            started_at: None,
         }
     }
 
     #[test]
     fn a_detail_adds_a_second_line() {
-        assert_eq!(row_height(&row(None)), 26.0);
-        assert_eq!(row_height(&row(Some("금요일"))), 42.0);
+        assert_eq!(row_height(&row(None)), 22.0);
+        assert_eq!(row_height(&row(Some("금요일"))), 38.0);
     }
 
     #[test]
-    fn a_header_opens_its_section_and_a_row_opens_itself() {
+    fn an_event_with_an_end_time_takes_two_lines_even_without_a_place() {
+        let timed = |end_text: Option<&str>| Row {
+            marker: Marker::Time {
+                text: "14:00".into(),
+                end_text: end_text.map(str::to_string),
+                tone: Tone::Quiet,
+            },
+            ..row(None)
+        };
+        assert_eq!(row_height(&timed(Some("15:00"))), 38.0);
+        assert_eq!(row_height(&timed(None)), 22.0);
+    }
+
+    #[test]
+    fn a_header_is_only_a_label_and_the_more_row_opens_its_section() {
         let header = Content::Header {
-            section: "work".into(),
             title: "이번 주 내 업무".into(),
-            see_all: None,
-            has_panel: false,
+        };
+        assert_eq!(header.open_request(), None);
+        let more = Content::More {
+            section: "work".into(),
+            label: "2개 더 보기".into(),
         };
         assert_eq!(
-            header.open_request(),
+            more.open_request(),
             Some(OpenRequest {
                 section: "work".into(),
                 row_id: None
             })
         );
+        assert_eq!(more.height(), row_height(&row(None)));
+    }
+
+    #[test]
+    fn a_row_opens_itself_and_an_empty_line_opens_nothing() {
         let line = Content::Row {
             section: "work".into(),
             row: row(None),
@@ -710,22 +764,5 @@ mod tests {
             text: "남은 업무가 없어요".into(),
         };
         assert_eq!(empty.open_request(), None);
-    }
-
-    #[test]
-    fn a_header_with_a_panel_still_opens_its_section() {
-        let header = Content::Header {
-            section: "work".into(),
-            title: "이번 주 내 업무".into(),
-            see_all: Some("모두 보기".into()),
-            has_panel: true,
-        };
-        assert_eq!(
-            header.open_request(),
-            Some(OpenRequest {
-                section: "work".into(),
-                row_id: None
-            })
-        );
     }
 }

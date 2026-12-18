@@ -54,8 +54,8 @@ pub struct Wording {
     pub installed: &'static str,
     pub settings: &'static str,
     pub quit: &'static str,
+    pub copy: &'static str,
     pub composer: ComposerWording,
-    pub open_in_app: &'static str,
 }
 
 impl Wording {
@@ -78,6 +78,7 @@ impl Wording {
                 installed: "설치됨",
                 settings: "설정…",
                 quit: "Intern Kim 종료",
+                copy: "복사",
                 composer: ComposerWording {
                     placeholder: "김인턴에게 물어보기",
                     transcribing: "받아쓰는 중",
@@ -88,7 +89,6 @@ impl Wording {
                     page_silent: "앱이 응답하지 않아요",
                     no_microphone: "마이크를 쓸 수 없어요",
                 },
-                open_in_app: "앱에서 열기",
             },
             Language::En => Self {
                 name: "Intern Kim",
@@ -107,6 +107,7 @@ impl Wording {
                 installed: "installed",
                 settings: "Settings…",
                 quit: "Quit Intern Kim",
+                copy: "Copy",
                 composer: ComposerWording {
                     placeholder: "Ask Intern Kim",
                     transcribing: "Transcribing",
@@ -117,7 +118,6 @@ impl Wording {
                     page_silent: "The app didn't respond",
                     no_microphone: "Can't use the microphone",
                 },
-                open_in_app: "Open in app",
             },
         }
     }
@@ -292,8 +292,19 @@ fn versions_of(app_version: &str, host_version: Option<String>) -> Vec<Version> 
     std::iter::once(app).chain(host).collect()
 }
 
+pub fn versions_text(versions: &[Version]) -> String {
+    versions
+        .iter()
+        .map(|version| format!("{} {}", version.label, version.number))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub fn worked_text(seconds: u64) -> String {
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours == 0 {
+        return format!("{minutes}:{seconds:02}");
+    }
     format!("{hours}:{minutes:02}:{seconds:02}")
 }
 
@@ -398,6 +409,14 @@ mod tests {
     }
 
     #[test]
+    fn copied_versions_name_each_part_on_its_own_line() {
+        assert_eq!(
+            versions_text(&versions_of("1.2.3", Some("0.0.112+47".to_string()))),
+            "Intern Kim 1.2.3\nhost 0.0.112+47"
+        );
+    }
+
+    #[test]
     fn only_a_page_that_says_so_takes_asks() {
         let older_page = page_state_in(r#"{"hostVersion":null,"attendance":null}"#).unwrap();
         assert!(!older_page.takes_asks);
@@ -428,8 +447,11 @@ mod tests {
 
     #[test]
     fn worked_time_reads_as_a_stopwatch() {
-        assert_eq!(worked_text(0), "0:00:00");
-        assert_eq!(worked_text(42), "0:00:42");
+        assert_eq!(worked_text(0), "0:00");
+        assert_eq!(worked_text(42), "0:42");
+        assert_eq!(worked_text(2 * 60 + 30), "2:30");
+        assert_eq!(worked_text(59 * 60 + 59), "59:59");
+        assert_eq!(worked_text(3600), "1:00:00");
         assert_eq!(worked_text(3 * 3600 + 42 * 60 + 15), "3:42:15");
         assert_eq!(worked_text(25 * 3600), "25:00:00");
     }

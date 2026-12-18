@@ -23,21 +23,42 @@ pub enum BadgeVariant {
     Outline,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Icon {
+    Check,
+    X,
+    Pause,
+    Loader,
+    Send,
+    Calendar,
+    Alert,
+    Spinner,
+    #[serde(other)]
+    Unknown,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Marker {
     Dot {
         #[serde(rename = "isFilled")]
         is_filled: bool,
+        #[serde(default)]
+        icon: Option<Icon>,
     },
     Badge {
         text: String,
         tone: Tone,
         #[serde(default)]
         variant: Option<BadgeVariant>,
+        #[serde(default)]
+        icon: Option<Icon>,
     },
     Time {
         text: String,
+        #[serde(rename = "endText", default)]
+        end_text: Option<String>,
         tone: Tone,
     },
 }
@@ -57,6 +78,8 @@ pub struct Row {
     pub is_strong: bool,
     pub note: Option<Note>,
     pub detail: Option<String>,
+    #[serde(default)]
+    pub started_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -67,8 +90,6 @@ pub struct Section {
     pub see_all: Option<String>,
     pub empty_text: Option<String>,
     pub rows: Vec<Row>,
-    #[serde(default)]
-    pub all_rows: Vec<Row>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -137,14 +158,19 @@ mod tests {
         assert_eq!(
             markers,
             vec![
-                &Marker::Dot { is_filled: true },
+                &Marker::Dot {
+                    is_filled: true,
+                    icon: None
+                },
                 &Marker::Badge {
                     text: "진행".into(),
                     tone: Tone::Accent,
-                    variant: None
+                    variant: None,
+                    icon: None
                 },
                 &Marker::Time {
                     text: "15:00".into(),
+                    end_text: None,
                     tone: Tone::Quiet
                 },
             ]
@@ -179,30 +205,47 @@ mod tests {
     }
 
     #[test]
-    fn a_section_carries_every_row_for_its_panel() {
-        let sections = sections_in(
-            r#"{"sections":[{"id":"work","title":"이번 주 내 업무","seeAll":"모두 보기","emptyText":null,"rows":[],"allRows":[
-                {"id":"task-1","marker":{"kind":"dot","isFilled":false},"title":"분기 예산 검토","isStrong":false,"note":null,"detail":null},
-                {"id":"task-2","marker":{"kind":"badge","text":"진행","tone":"accent"},"title":"고객사 제안서","isStrong":true,"note":{"text":"오늘까지","tone":"urgent"},"detail":"금요일"}
-            ]}]}"#,
+    fn a_marker_names_its_icon_and_an_icon_this_app_does_not_know_draws_nothing() {
+        let known: Marker = serde_json::from_str(
+            r#"{"kind":"badge","text":"진행 중","tone":"accent","variant":"default","icon":"loader"}"#,
         )
         .unwrap();
-        let ids: Vec<&str> = sections[0]
-            .all_rows
-            .iter()
-            .map(|row| row.id.as_str())
-            .collect();
-        assert_eq!(ids, vec!["task-1", "task-2"]);
-        assert_eq!(sections[0].all_rows[1].detail.as_deref(), Some("금요일"));
+        assert_eq!(
+            known,
+            Marker::Badge {
+                text: "진행 중".into(),
+                tone: Tone::Accent,
+                variant: Some(BadgeVariant::Default),
+                icon: Some(Icon::Loader)
+            }
+        );
+        let later: Marker =
+            serde_json::from_str(r#"{"kind":"dot","isFilled":true,"icon":"sparkles"}"#).unwrap();
+        assert_eq!(
+            later,
+            Marker::Dot {
+                is_filled: true,
+                icon: Some(Icon::Unknown)
+            }
+        );
     }
 
     #[test]
-    fn a_page_that_sends_no_panel_rows_still_reads() {
+    fn a_running_row_carries_when_it_started() {
         let sections = sections_in(
-            r#"{"sections":[{"id":"work","title":"t","seeAll":"모두 보기","emptyText":null,"rows":[]}]}"#,
+            r#"{"sections":[{"id":"runs","title":"t","seeAll":null,"emptyText":null,"rows":[{"id":"run-1","marker":{"kind":"dot","isFilled":false,"icon":"spinner"},"title":"조사","isStrong":false,"note":null,"detail":null,"startedAt":1797590000000}]}]}"#,
         )
         .unwrap();
-        assert!(sections[0].all_rows.is_empty());
+        assert_eq!(sections[0].rows[0].started_at, Some(1_797_590_000_000));
+    }
+
+    #[test]
+    fn a_page_that_still_sends_panel_rows_reads() {
+        let sections = sections_in(
+            r#"{"sections":[{"id":"work","title":"t","seeAll":null,"emptyText":null,"rows":[],"allRows":[]}]}"#,
+        )
+        .unwrap();
+        assert!(sections[0].rows.is_empty());
     }
 
     #[test]
@@ -248,7 +291,8 @@ mod tests {
             Marker::Badge {
                 text: "반려".into(),
                 tone: Tone::Quiet,
-                variant: Some(BadgeVariant::Destructive)
+                variant: Some(BadgeVariant::Destructive),
+                icon: None
             }
         );
         let plain: Marker =
@@ -258,7 +302,8 @@ mod tests {
             Marker::Badge {
                 text: "예정".into(),
                 tone: Tone::Quiet,
-                variant: None
+                variant: None,
+                icon: None
             }
         );
     }
