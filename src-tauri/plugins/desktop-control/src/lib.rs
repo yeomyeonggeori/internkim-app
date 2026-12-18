@@ -4,6 +4,7 @@ mod consent;
 #[cfg(target_os = "macos")]
 mod macos_helper;
 mod needed_work;
+mod shell;
 mod sidecar;
 mod station;
 #[cfg(not(target_os = "macos"))]

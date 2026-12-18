@@ -1,6 +1,7 @@
 use crate::{
-    capabilities::BROWSER_STATION,
+    capabilities::{BROWSER_STATION, SHELL},
     commands::NOT_ALLOWED,
+    shell,
     station::{Outcome, Station, ERROR_FIELD, REQUEST_ID_FIELD},
 };
 use serde_json::{json, Value};
@@ -29,6 +30,9 @@ async fn outcome_of(
     if !is_allowed {
         return Outcome::NotRun(NOT_ALLOWED.to_string());
     }
+    if cfg!(unix) && needs == SHELL {
+        return shell::answer(work).await;
+    }
     match station {
         Some(station) if needs == BROWSER_STATION => station.answer(work).await,
         _ => Outcome::NotRun(format!("this computer does not run {needs:?}")),
@@ -50,6 +54,27 @@ mod tests {
             let answered = answer(true, Some(&fake.station()), BROWSER_STATION, &work).await;
 
             assert_eq!(answered, Ok(work));
+        });
+    }
+
+    #[test]
+    fn work_that_needs_the_shell_is_run_by_the_persons_shell_and_only_once_they_allowed_it() {
+        block_on(async {
+            let work = json!({ "requestID": "request-1", "command": "printf hi" });
+
+            let answered = answer(true, None, SHELL, &work).await;
+            let disallowed = answer(false, None, SHELL, &work).await;
+
+            assert_eq!(
+                answered,
+                Ok(
+                    json!({ "requestID": "request-1", "exitCode": 0, "stdout": "hi", "stderr": "" })
+                )
+            );
+            assert_eq!(
+                disallowed,
+                Ok(json!({ "requestID": "request-1", "error": NOT_ALLOWED }))
+            );
         });
     }
 
