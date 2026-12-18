@@ -562,7 +562,7 @@ fn status_item_with(
         NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
     if let Some(button) = status_item.button(mtm) {
         button.setToolTip(Some(&NSString::from_str(wording.name)));
-        menu_bar_icon::install(mtm, button);
+        menu_bar_icon::install(button);
     }
     status_item.setMenu(Some(menu));
     status_item
