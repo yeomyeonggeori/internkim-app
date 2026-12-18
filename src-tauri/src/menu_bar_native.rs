@@ -4,7 +4,10 @@ use crate::{
     menu_bar_move_row::MoveRow,
     menu_bar_section_panel, menu_bar_section_views, menu_bar_update_check_native,
 };
-use crate::{voice_composer::Ask, voice_composer_native};
+use crate::{
+    voice_composer::{AnswerPlace, Ask},
+    voice_composer_native,
+};
 use objc2::{
     define_class, msg_send,
     rc::Retained,
@@ -188,6 +191,7 @@ pub fn install(
     perform: impl Fn(Action) + 'static,
     on_open: impl Fn() + 'static,
     ask: impl Fn(Ask) + 'static,
+    open_answer: impl Fn(AnswerPlace) + 'static,
 ) {
     let Some(mtm) = MainThreadMarker::new() else {
         return eprintln!("the menu bar was not built: setup ran off the main thread");
@@ -280,7 +284,7 @@ pub fn install(
     };
     lay_out_attendance(mtm, &menu_bar, None);
     MENU_BAR.with_borrow_mut(|slot| *slot = Some(menu_bar));
-    voice_composer_native::install(mtm, wording.ask_placeholder, ask);
+    voice_composer_native::install(mtm, wording.composer, ask, open_answer);
 }
 
 pub fn show_allowed(is_allowed: bool) {
