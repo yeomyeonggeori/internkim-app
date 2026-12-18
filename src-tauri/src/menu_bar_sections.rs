@@ -14,6 +14,15 @@ pub enum Tone {
     Urgent,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BadgeVariant {
+    Default,
+    Secondary,
+    Destructive,
+    Outline,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Marker {
@@ -24,6 +33,8 @@ pub enum Marker {
     Badge {
         text: String,
         tone: Tone,
+        #[serde(default)]
+        variant: Option<BadgeVariant>,
     },
     Time {
         text: String,
@@ -129,7 +140,8 @@ mod tests {
                 &Marker::Dot { is_filled: true },
                 &Marker::Badge {
                     text: "진행".into(),
-                    tone: Tone::Accent
+                    tone: Tone::Accent,
+                    variant: None
                 },
                 &Marker::Time {
                     text: "15:00".into(),
@@ -223,6 +235,31 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&section).unwrap(),
             r#"{"section":"events","rowID":null}"#
+        );
+    }
+    #[test]
+    fn a_badge_carries_the_style_the_page_names_and_none_when_it_names_none() {
+        let styled: Marker = serde_json::from_str(
+            r#"{"kind":"badge","text":"반려","tone":"quiet","variant":"destructive"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            styled,
+            Marker::Badge {
+                text: "반려".into(),
+                tone: Tone::Quiet,
+                variant: Some(BadgeVariant::Destructive)
+            }
+        );
+        let plain: Marker =
+            serde_json::from_str(r#"{"kind":"badge","text":"예정","tone":"quiet"}"#).unwrap();
+        assert_eq!(
+            plain,
+            Marker::Badge {
+                text: "예정".into(),
+                tone: Tone::Quiet,
+                variant: None
+            }
         );
     }
 }

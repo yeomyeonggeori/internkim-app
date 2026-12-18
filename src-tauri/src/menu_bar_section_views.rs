@@ -4,7 +4,7 @@ use crate::{
         draw_highlight, submenu_chevron, CONTENT_INSET, MENU_WIDTH, SUBMENU_SYMBOL_SIDE,
     },
     menu_bar_section_panel,
-    menu_bar_sections::{Marker, Note, OpenRequest, Row, Section, Tone},
+    menu_bar_sections::{BadgeVariant, Marker, Note, OpenRequest, Row, Section, Tone},
 };
 use objc2::{
     define_class, msg_send,
@@ -41,6 +41,10 @@ const BADGE_MIN_WIDTH: f64 = 34.0;
 const BADGE_RADIUS: f64 = 6.0;
 const BADGE_BORDER_WIDTH: f64 = 1.0;
 const BADGE_BORDER_OPACITY: f64 = 0.5;
+const BADGE_OUTLINE_OPACITY: f64 = 0.2;
+const BADGE_SECONDARY_OPACITY: f64 = 0.08;
+const BADGE_DESTRUCTIVE_OPACITY: f64 = 0.12;
+const BADGE_HIGHLIGHTED_OPACITY: f64 = 0.25;
 const BAR_WIDTH: f64 = 3.0;
 const BAR_GAP: f64 = 7.0;
 const TIME_WIDTH: f64 = 38.0;
@@ -223,6 +227,35 @@ impl Palette {
         })
     }
 
+    fn badge(&self, tone: Tone, variant: Option<BadgeVariant>) -> BadgePaint {
+        if self.is_highlighted {
+            return self.highlighted_badge(variant);
+        }
+        let label = NSColor::labelColor();
+        let red = NSColor::systemRedColor();
+        match variant {
+            None => BadgePaint::outlined(self.tone(tone), BADGE_BORDER_OPACITY),
+            Some(BadgeVariant::Outline) => BadgePaint::outlined(label, BADGE_OUTLINE_OPACITY),
+            Some(BadgeVariant::Default) => BadgePaint {
+                text: NSColor::textBackgroundColor(),
+                fill: Some(label),
+                border: None,
+            },
+            Some(BadgeVariant::Secondary) => BadgePaint::tinted(label, BADGE_SECONDARY_OPACITY),
+            Some(BadgeVariant::Destructive) => BadgePaint::tinted(red, BADGE_DESTRUCTIVE_OPACITY),
+        }
+    }
+
+    fn highlighted_badge(&self, variant: Option<BadgeVariant>) -> BadgePaint {
+        let selected = NSColor::selectedMenuItemTextColor();
+        match variant {
+            None | Some(BadgeVariant::Outline) => {
+                BadgePaint::outlined(selected, BADGE_BORDER_OPACITY)
+            }
+            Some(_) => BadgePaint::tinted(selected, BADGE_HIGHLIGHTED_OPACITY),
+        }
+    }
+
     fn time(&self, tone: Tone) -> Retained<NSColor> {
         match tone {
             Tone::Quiet => self.label(),
@@ -234,6 +267,30 @@ impl Palette {
         match tone {
             Tone::Quiet => self.or_selected(NSColor::tertiaryLabelColor()),
             _ => self.tone(tone),
+        }
+    }
+}
+
+struct BadgePaint {
+    text: Retained<NSColor>,
+    fill: Option<Retained<NSColor>>,
+    border: Option<Retained<NSColor>>,
+}
+
+impl BadgePaint {
+    fn outlined(color: Retained<NSColor>, border_opacity: f64) -> Self {
+        Self {
+            border: Some(color.colorWithAlphaComponent(border_opacity)),
+            fill: None,
+            text: color,
+        }
+    }
+
+    fn tinted(color: Retained<NSColor>, fill_opacity: f64) -> Self {
+        Self {
+            fill: Some(color.colorWithAlphaComponent(fill_opacity)),
+            border: None,
+            text: color,
         }
     }
 }
@@ -467,7 +524,11 @@ fn draw_empty(text: &str, width: f64, palette: &Palette) {
 fn draw_marker(marker: &Marker, is_strong: bool, height: f64, palette: &Palette) -> f64 {
     match marker {
         Marker::Dot { is_filled } => draw_dot(*is_filled, palette),
-        Marker::Badge { text, tone } => draw_badge(text, *tone, palette),
+        Marker::Badge {
+            text,
+            tone,
+            variant,
+        } => draw_badge(text, &palette.badge(*tone, *variant)),
         Marker::Time { text, tone } => draw_time(text, *tone, is_strong, height, palette),
     }
 }
@@ -495,28 +556,36 @@ fn draw_dot(is_filled: bool, palette: &Palette) -> f64 {
     DOT_DIAMETER
 }
 
-fn draw_badge(text: &str, tone: Tone, palette: &Palette) -> f64 {
-    let color = palette.tone(tone);
-    let text = truncating_text(text, &font_of(NOTE_FONT_SIZE, Weight::Medium), &color);
+fn draw_badge(text: &str, paint: &BadgePaint) -> f64 {
+    let text = truncating_text(text, &font_of(NOTE_FONT_SIZE, Weight::Medium), &paint.text);
     let text_width = text.size().width;
     let badge_width = (text_width + 2.0 * BADGE_PADDING).max(BADGE_MIN_WIDTH);
     let top = ROW_PADDING + (TITLE_LINE_HEIGHT - BADGE_HEIGHT) / 2.0;
-    let half_border = BADGE_BORDER_WIDTH / 2.0;
-    let border = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
-        rect_of(
-            CONTENT_INSET + half_border,
-            top + half_border,
-            badge_width - BADGE_BORDER_WIDTH,
-            BADGE_HEIGHT - BADGE_BORDER_WIDTH,
-        ),
-        BADGE_RADIUS,
-        BADGE_RADIUS,
-    );
-    border.setLineWidth(BADGE_BORDER_WIDTH);
-    color
-        .colorWithAlphaComponent(BADGE_BORDER_OPACITY)
-        .setStroke();
-    border.stroke();
+    if let Some(fill) = &paint.fill {
+        let shape = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
+            rect_of(CONTENT_INSET, top, badge_width, BADGE_HEIGHT),
+            BADGE_RADIUS,
+            BADGE_RADIUS,
+        );
+        fill.setFill();
+        shape.fill();
+    }
+    if let Some(border) = &paint.border {
+        let half_border = BADGE_BORDER_WIDTH / 2.0;
+        let outline = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
+            rect_of(
+                CONTENT_INSET + half_border,
+                top + half_border,
+                badge_width - BADGE_BORDER_WIDTH,
+                BADGE_HEIGHT - BADGE_BORDER_WIDTH,
+            ),
+            BADGE_RADIUS,
+            BADGE_RADIUS,
+        );
+        outline.setLineWidth(BADGE_BORDER_WIDTH);
+        border.setStroke();
+        outline.stroke();
+    }
     let text_left = CONTENT_INSET + (badge_width - text_width) / 2.0;
     draw_in_line(&text, text_left, text_width, top, BADGE_HEIGHT);
     badge_width
