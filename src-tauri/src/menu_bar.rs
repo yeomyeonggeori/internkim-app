@@ -52,6 +52,7 @@ pub struct Wording {
     pub settings: &'static str,
     pub quit: &'static str,
     pub ask_placeholder: &'static str,
+    pub open_in_app: &'static str,
 }
 
 impl Wording {
@@ -75,6 +76,7 @@ impl Wording {
                 settings: "설정…",
                 quit: "Intern Kim 종료",
                 ask_placeholder: "김인턴에게 물어보기",
+                open_in_app: "앱에서 열기",
             },
             Language::En => Self {
                 name: "Intern Kim",
@@ -94,6 +96,7 @@ impl Wording {
                 settings: "Settings…",
                 quit: "Quit Intern Kim",
                 ask_placeholder: "Ask Intern Kim",
+                open_in_app: "Open in app",
             },
         }
     }

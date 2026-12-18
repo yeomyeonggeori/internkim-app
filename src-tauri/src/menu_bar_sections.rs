@@ -56,6 +56,8 @@ pub struct Section {
     pub see_all: Option<String>,
     pub empty_text: Option<String>,
     pub rows: Vec<Row>,
+    #[serde(default)]
+    pub all_rows: Vec<Row>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -162,6 +164,33 @@ mod tests {
             Some("오늘 남은 일정이 없어요")
         );
         assert!(sections[0].rows.is_empty());
+    }
+
+    #[test]
+    fn a_section_carries_every_row_for_its_panel() {
+        let sections = sections_in(
+            r#"{"sections":[{"id":"work","title":"이번 주 내 업무","seeAll":"모두 보기","emptyText":null,"rows":[],"allRows":[
+                {"id":"task-1","marker":{"kind":"dot","isFilled":false},"title":"분기 예산 검토","isStrong":false,"note":null,"detail":null},
+                {"id":"task-2","marker":{"kind":"badge","text":"진행","tone":"accent"},"title":"고객사 제안서","isStrong":true,"note":{"text":"오늘까지","tone":"urgent"},"detail":"금요일"}
+            ]}]}"#,
+        )
+        .unwrap();
+        let ids: Vec<&str> = sections[0]
+            .all_rows
+            .iter()
+            .map(|row| row.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["task-1", "task-2"]);
+        assert_eq!(sections[0].all_rows[1].detail.as_deref(), Some("금요일"));
+    }
+
+    #[test]
+    fn a_page_that_sends_no_panel_rows_still_reads() {
+        let sections = sections_in(
+            r#"{"sections":[{"id":"work","title":"t","seeAll":"모두 보기","emptyText":null,"rows":[]}]}"#,
+        )
+        .unwrap();
+        assert!(sections[0].all_rows.is_empty());
     }
 
     #[test]
