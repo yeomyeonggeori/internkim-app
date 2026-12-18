@@ -137,7 +137,10 @@ async fn run(
     let consent = control.consent();
     let session = if consent.is_allowed {
         let sidecar = control.sidecar().await;
-        control.cursor.session(sidecar, consent.language).await
+        control
+            .cursor
+            .session(sidecar, consent.language, control.local_data_dir.as_deref())
+            .await
     } else {
         None
     };
