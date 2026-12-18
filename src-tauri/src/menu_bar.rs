@@ -34,6 +34,7 @@ pub enum Action {
         asks_first: bool,
     },
     OpenSection(menu_bar_sections::OpenRequest),
+    StopRun(menu_bar_sections::StopRequest),
 }
 
 #[derive(Clone, Copy)]
@@ -327,6 +328,7 @@ fn perform<R: Runtime>(app: &AppHandle<R>, action: Action) {
             ask_the_page_to_clock(app, "clock_in", &location_id);
         }
         Action::OpenSection(request) => menu_bar_sections::open(app, request),
+        Action::StopRun(request) => menu_bar_sections::stop(app, request),
     }
 }
 

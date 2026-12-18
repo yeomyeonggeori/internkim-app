@@ -4,6 +4,7 @@ use tauri::{App, AppHandle, Emitter, Listener, Runtime};
 
 pub const SECTIONS_EVENT: &str = "menu-bar://sections";
 pub const OPEN_EVENT: &str = "menu-bar://open";
+pub const STOP_EVENT: &str = "menu-bar://stop";
 const MAIN_WINDOW_LABEL: &str = "main";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -80,6 +81,8 @@ pub struct Row {
     pub detail: Option<String>,
     #[serde(default)]
     pub started_at: Option<i64>,
+    #[serde(default)]
+    pub can_stop: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -102,6 +105,12 @@ pub struct OpenRequest {
     pub section: String,
     #[serde(rename = "rowID")]
     pub row_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StopRequest {
+    #[serde(rename = "rowID")]
+    pub row_id: String,
 }
 
 pub fn follow_the_page<R: Runtime>(app: &App<R>) {
@@ -127,6 +136,12 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, request: OpenRequest) {
             "the page was not asked to open the {} section: {error}",
             request.section
         );
+    }
+}
+
+pub fn stop<R: Runtime>(app: &AppHandle<R>, request: StopRequest) {
+    if let Err(error) = app.emit_to(MAIN_WINDOW_LABEL, STOP_EVENT, &request) {
+        eprintln!("the page was not asked to stop {}: {error}", request.row_id);
     }
 }
 
@@ -306,5 +321,27 @@ mod tests {
                 icon: None
             }
         );
+    }
+
+    #[test]
+    fn a_working_run_says_it_can_be_stopped_and_an_older_page_says_nothing() {
+        let sections = sections_in(
+            r#"{"sections":[{"id":"runs","title":"t","seeAll":null,"emptyText":null,"rows":[
+                {"id":"run-1","marker":{"kind":"dot","isFilled":false,"icon":"spinner"},"title":"조사","isStrong":false,"note":null,"detail":null,"canStop":true},
+                {"id":"run-2","marker":{"kind":"dot","isFilled":false,"icon":"check"},"title":"정리","isStrong":false,"note":null,"detail":null}
+            ]}]}"#,
+        )
+        .unwrap();
+        assert!(sections[0].rows[0].can_stop);
+        assert!(!sections[0].rows[1].can_stop);
+    }
+
+    #[test]
+    fn a_stop_names_the_row_as_the_page_reads_it() {
+        let written = serde_json::to_string(&StopRequest {
+            row_id: "run-1".into(),
+        })
+        .unwrap();
+        assert_eq!(written, r#"{"rowID":"run-1"}"#);
     }
 }
