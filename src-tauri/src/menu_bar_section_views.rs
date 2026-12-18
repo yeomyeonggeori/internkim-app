@@ -1,7 +1,7 @@
 use crate::{
     menu_bar::{worked_text, Action},
     menu_bar_native::{draw_highlight, CONTENT_INSET, MENU_WIDTH},
-    menu_bar_sections::{BadgeVariant, Icon, Marker, OpenRequest, Row, Section, Tone},
+    menu_bar_sections::{BadgeVariant, Icon, Marker, OpenRequest, Row, Section, StopRequest, Tone},
 };
 use objc2::{
     define_class, msg_send,
@@ -41,6 +41,9 @@ const BAR_GAP: f64 = 7.0;
 const TIME_WIDTH: f64 = 38.0;
 const ICON_WIDTH: f64 = 14.0;
 const ICON_POINT_SIZE: f64 = 11.0;
+const STOP_POINT_SIZE: f64 = 13.0;
+const STOP_TARGET_WIDTH: f64 = 28.0;
+const STOP_SYMBOL: &str = "stop.circle.fill";
 
 enum Content {
     Header { title: String },
@@ -77,6 +80,19 @@ impl Content {
             Content::Empty { .. } => None,
         }
     }
+
+    fn stop_request(&self) -> Option<StopRequest> {
+        match self {
+            Content::Row { row, .. } if row.can_stop => Some(StopRequest {
+                row_id: row.id.clone(),
+            }),
+            _ => None,
+        }
+    }
+}
+
+fn is_on_the_stop_button(x: f64, width: f64) -> bool {
+    x >= width - CONTENT_INSET - STOP_TARGET_WIDTH
 }
 
 thread_local! {
@@ -128,8 +144,14 @@ define_class!(
         }
 
         #[unsafe(method(mouseUp:))]
-        fn mouse_up(&self, _event: &NSEvent) {
-            self.open();
+        fn mouse_up(&self, event: &NSEvent) {
+            let point = self.convertPoint_fromView(event.locationInWindow(), None);
+            match self.ivars().content.stop_request() {
+                Some(request) if is_on_the_stop_button(point.x, self.bounds().size.width) => {
+                    self.perform_closing_the_menu(Action::StopRun(request))
+                }
+                _ => self.open(),
+            }
         }
     }
 );
@@ -162,13 +184,17 @@ impl SectionLineView {
         let Some(request) = self.ivars().content.open_request() else {
             return;
         };
+        self.perform_closing_the_menu(Action::OpenSection(request));
+    }
+
+    fn perform_closing_the_menu(&self, action: Action) {
         if let Some(menu) = self
             .enclosingMenuItem()
             .and_then(|item| unsafe { item.menu() })
         {
             menu.cancelTracking();
         }
-        (self.ivars().perform)(Action::OpenSection(request));
+        (self.ivars().perform)(action);
     }
 
     fn draw(&self) {
@@ -427,7 +453,9 @@ fn draw_row(row: &Row, width: f64, height: f64, palette: &Palette) {
             CONTENT_INSET + marker_width + MARKER_GAP
         });
     let mut right = width - CONTENT_INSET;
-    if let Some(started_at) = row.started_at {
+    if row.can_stop && palette.is_highlighted {
+        right = draw_stop_button(right, palette) - NOTE_GAP;
+    } else if let Some(started_at) = row.started_at {
         right = draw_trailing(
             &elapsed_text(started_at),
             &timer_font(),
@@ -541,26 +569,39 @@ fn draw_icon(icon: Icon, marker: &Marker, palette: &Palette) {
     let Some(name) = symbol_of(icon) else {
         return;
     };
-    let Some(symbol) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-        &NSString::from_str(name),
-        None,
-    ) else {
-        return;
-    };
-    let size =
-        NSImageSymbolConfiguration::configurationWithPointSize_weight(ICON_POINT_SIZE, unsafe {
-            NSFontWeightRegular
-        });
-    let color =
-        NSImageSymbolConfiguration::configurationWithHierarchicalColor(&palette.icon(icon, marker));
-    let Some(image) =
-        symbol.imageWithSymbolConfiguration(&size.configurationByApplyingConfiguration(&color))
-    else {
+    let Some(image) = symbol_image(name, ICON_POINT_SIZE, &palette.icon(icon, marker)) else {
         return;
     };
     let image_size = image.size();
+    let left = CONTENT_INSET + (ICON_WIDTH - image_size.width) / 2.0;
+    draw_symbol_in_line(&image, left);
+}
+
+fn draw_stop_button(right: f64, palette: &Palette) -> f64 {
+    let Some(image) = symbol_image(STOP_SYMBOL, STOP_POINT_SIZE, &palette.label()) else {
+        return right;
+    };
+    let left = right - image.size().width;
+    draw_symbol_in_line(&image, left);
+    left
+}
+
+fn symbol_image(name: &str, point_size: f64, color: &NSColor) -> Option<Retained<NSImage>> {
+    let symbol = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+        &NSString::from_str(name),
+        None,
+    )?;
+    let size = NSImageSymbolConfiguration::configurationWithPointSize_weight(point_size, unsafe {
+        NSFontWeightRegular
+    });
+    let color = NSImageSymbolConfiguration::configurationWithHierarchicalColor(color);
+    symbol.imageWithSymbolConfiguration(&size.configurationByApplyingConfiguration(&color))
+}
+
+fn draw_symbol_in_line(image: &NSImage, left: f64) {
+    let image_size = image.size();
     let rect = rect_of(
-        CONTENT_INSET + (ICON_WIDTH - image_size.width) / 2.0,
+        left,
         ROW_PADDING + (TITLE_LINE_HEIGHT - image_size.height) / 2.0,
         image_size.width,
         image_size.height,
@@ -704,7 +745,32 @@ mod tests {
             note: None,
             detail: detail.map(str::to_string),
             started_at: None,
+            can_stop: false,
         }
+    }
+
+    #[test]
+    fn only_a_stoppable_row_asks_to_stop_and_only_at_its_right_edge() {
+        let stoppable = Content::Row {
+            section: "runs".into(),
+            row: Row {
+                can_stop: true,
+                ..row(None)
+            },
+        };
+        let plain = Content::Row {
+            section: "runs".into(),
+            row: row(None),
+        };
+        assert_eq!(
+            stoppable.stop_request(),
+            Some(StopRequest {
+                row_id: "task-1".into()
+            })
+        );
+        assert_eq!(plain.stop_request(), None);
+        assert!(is_on_the_stop_button(MENU_WIDTH - CONTENT_INSET - 4.0, MENU_WIDTH));
+        assert!(!is_on_the_stop_button(MENU_WIDTH / 2.0, MENU_WIDTH));
     }
 
     #[test]
