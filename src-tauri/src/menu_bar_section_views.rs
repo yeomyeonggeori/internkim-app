@@ -72,9 +72,6 @@ impl Content {
 
     fn open_request(&self) -> Option<OpenRequest> {
         match self {
-            Content::Header {
-                has_panel: true, ..
-            } => None,
             Content::Header { section, .. } => Some(OpenRequest {
                 section: section.clone(),
                 row_id: None,
@@ -297,6 +294,9 @@ pub fn show(sections: Vec<Section>) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
+    let Some(sections) = menu_bar_section_panel::sections_to_apply(sections) else {
+        return;
+    };
     SECTION_MENU.with_borrow_mut(|slot| {
         if let Some(section_menu) = slot {
             section_menu.replace(mtm, sections);
@@ -310,18 +310,19 @@ fn items_of(
     open_in_app: &'static str,
     perform: &Rc<dyn Fn(Action)>,
 ) -> Vec<Retained<NSMenuItem>> {
+    let has_panel = menu_bar_section_panel::has_panel(section);
     let header = Content::Header {
         section: section.id.clone(),
         title: section.title.clone(),
         see_all: section.see_all.clone(),
-        has_panel: menu_bar_section_panel::has_panel(section),
+        has_panel,
     };
     let rows = section.rows.iter().map(|row| {
         let content = Content::Row {
             section: section.id.clone(),
             row: row.clone(),
         };
-        line_item(mtm, &row.title, content, perform)
+        line_item(mtm, row_label(row), content, perform)
     });
     let empty = section
         .empty_text
@@ -332,7 +333,9 @@ fn items_of(
             line_item(mtm, text, content, perform)
         });
     let header = line_item(mtm, &section.title, header, perform);
-    menu_bar_section_panel::attach(mtm, &header, section, open_in_app, perform);
+    if has_panel {
+        menu_bar_section_panel::attach(mtm, &header, section, open_in_app, perform);
+    }
     std::iter::once(header)
         .chain(rows)
         .chain(empty)
@@ -353,6 +356,10 @@ fn line_item(
     item.setEnabled(is_clickable);
     item.setView(Some(&view));
     item
+}
+
+pub(crate) fn row_label(row: &Row) -> &str {
+    &row.title
 }
 
 pub(crate) fn row_height(row: &Row) -> f64 {
@@ -637,13 +644,19 @@ mod tests {
     }
 
     #[test]
-    fn a_header_with_a_panel_leaves_opening_to_the_panel() {
+    fn a_header_with_a_panel_still_opens_its_section() {
         let header = Content::Header {
             section: "work".into(),
             title: "이번 주 내 업무".into(),
             see_all: Some("모두 보기".into()),
             has_panel: true,
         };
-        assert_eq!(header.open_request(), None);
+        assert_eq!(
+            header.open_request(),
+            Some(OpenRequest {
+                section: "work".into(),
+                row_id: None
+            })
+        );
     }
 }

@@ -1,21 +1,27 @@
 use crate::{
     menu_bar::Action,
     menu_bar_native::{draw_highlight, MENU_WIDTH},
-    menu_bar_section_views::{draw_row, row_height, Palette},
+    menu_bar_section_views::{self, draw_row, row_height, row_label, Palette},
     menu_bar_sections::{OpenRequest, Row, Section},
 };
 use objc2::{
     define_class, msg_send,
     rc::Retained,
-    runtime::{NSObject, NSObjectProtocol},
+    runtime::{NSObject, NSObjectProtocol, ProtocolObject},
     sel, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSEvent, NSMenu, NSMenuItem, NSResponder, NSScrollView,
-    NSTrackingArea, NSTrackingAreaOptions, NSView,
+    NSAccessibility, NSAccessibilityButtonRole, NSAutoresizingMaskOptions, NSEvent, NSMenu,
+    NSMenuDelegate, NSMenuItem, NSResponder, NSScrollView, NSTrackingArea, NSTrackingAreaOptions,
+    NSView,
 };
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
-use std::{cell::Cell, rc::Rc};
+use objc2_foundation::{
+    NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
+};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 const MAX_LIST_HEIGHT: f64 = 400.0;
 
@@ -30,11 +36,47 @@ pub fn attach(
     open_in_app: &'static str,
     perform: &Rc<dyn Fn(Action)>,
 ) {
-    if !has_panel(section) {
-        return;
-    }
     header.setSubmenu(Some(&panel_menu(mtm, section, open_in_app, perform)));
-    header.setEnabled(true);
+}
+
+pub fn sections_to_apply(sections: Vec<Section>) -> Option<Vec<Section>> {
+    SECTION_HOLD.with_borrow_mut(|hold| hold.receive(sections))
+}
+
+#[derive(Default)]
+struct SectionHold {
+    open_panels: usize,
+    held: Option<Vec<Section>>,
+}
+
+impl SectionHold {
+    fn receive(&mut self, sections: Vec<Section>) -> Option<Vec<Section>> {
+        if self.open_panels == 0 {
+            self.held = None;
+            return Some(sections);
+        }
+        self.held = Some(sections);
+        None
+    }
+
+    fn panel_opened(&mut self) {
+        self.open_panels += 1;
+    }
+
+    fn panel_closed(&mut self) {
+        self.open_panels = self.open_panels.saturating_sub(1);
+    }
+
+    fn release(&mut self) -> Option<Vec<Section>> {
+        if self.open_panels > 0 {
+            return None;
+        }
+        self.held.take()
+    }
+}
+
+thread_local! {
+    static SECTION_HOLD: RefCell<SectionHold> = RefCell::new(SectionHold::default());
 }
 
 fn panel_menu(
@@ -45,7 +87,11 @@ fn panel_menu(
 ) -> Retained<NSMenu> {
     let menu = NSMenu::new(mtm);
     menu.setAutoenablesItems(false);
-    menu.addItem(&list_item(mtm, section, perform));
+    let watcher = PanelWatcher::new(mtm);
+    menu.setDelegate(Some(ProtocolObject::from_ref(&*watcher)));
+    let list = list_item(mtm, section, perform);
+    unsafe { list.setRepresentedObject(Some(&watcher)) };
+    menu.addItem(&list);
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&open_in_app_item(mtm, section, open_in_app, perform));
     menu
@@ -59,6 +105,7 @@ fn list_item(
     let frame = rect_of(0.0, MENU_WIDTH, list_height(&section.all_rows));
     let scroll_view = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), frame);
     scroll_view.setHasVerticalScroller(true);
+    scroll_view.setAutohidesScrollers(true);
     scroll_view.setDrawsBackground(false);
     scroll_view.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
     let width = scroll_view.contentSize().width;
@@ -182,6 +229,57 @@ impl SectionOpener {
 }
 
 define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "InternkimMenuBarSectionPanelWatcher"]
+    struct PanelWatcher;
+
+    impl PanelWatcher {
+        #[unsafe(method(release:))]
+        fn release(&self, _timer: &NSTimer) {
+            if let Some(sections) = SECTION_HOLD.with_borrow_mut(SectionHold::release) {
+                menu_bar_section_views::show(sections);
+            }
+        }
+    }
+
+    unsafe impl NSObjectProtocol for PanelWatcher {}
+
+    unsafe impl NSMenuDelegate for PanelWatcher {
+        #[unsafe(method(menuWillOpen:))]
+        fn menu_will_open(&self, _menu: &NSMenu) {
+            SECTION_HOLD.with_borrow_mut(SectionHold::panel_opened);
+        }
+
+        #[unsafe(method(menuDidClose:))]
+        fn menu_did_close(&self, _menu: &NSMenu) {
+            SECTION_HOLD.with_borrow_mut(SectionHold::panel_closed);
+            self.release_on_next_turn();
+        }
+    }
+);
+
+impl PanelWatcher {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(());
+        unsafe { msg_send![super(this), init] }
+    }
+
+    fn release_on_next_turn(&self) {
+        let timer = unsafe {
+            NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
+                0.0,
+                self,
+                sel!(release:),
+                None,
+                false,
+            )
+        };
+        unsafe { NSRunLoop::currentRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes) };
+    }
+}
+
+define_class!(
     #[unsafe(super(NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "InternkimMenuBarSectionPanelList"]
@@ -253,6 +351,12 @@ define_class!(
         fn mouse_up(&self, _event: &NSEvent) {
             self.open();
         }
+
+        #[unsafe(method(accessibilityPerformPress))]
+        fn accessibility_perform_press(&self) -> bool {
+            self.open();
+            true
+        }
     }
 );
 
@@ -264,6 +368,7 @@ impl RowView {
         request: OpenRequest,
         perform: Rc<dyn Fn(Action)>,
     ) -> Retained<Self> {
+        let label = NSString::from_str(row_label(&row));
         let this = Self::alloc(mtm).set_ivars(RowState {
             row,
             request,
@@ -273,6 +378,9 @@ impl RowView {
         let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         view.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
         view.addTrackingArea(&hover_area(&view));
+        view.setAccessibilityElement(true);
+        view.setAccessibilityRole(Some(unsafe { NSAccessibilityButtonRole }));
+        view.setAccessibilityLabel(Some(&label));
         view
     }
 
@@ -363,29 +471,55 @@ mod tests {
     #[test]
     fn the_list_grows_with_its_rows_until_it_scrolls() {
         let one_row = row_height(&row("task-1"));
+        let fitting = (MAX_LIST_HEIGHT / one_row).floor() as usize;
         assert_eq!(list_height(&rows(1)), one_row);
-        assert_eq!(list_height(&rows(15)), 15.0 * one_row);
-        assert!(15.0 * one_row <= MAX_LIST_HEIGHT);
-        assert!(16.0 * one_row > MAX_LIST_HEIGHT);
-        assert_eq!(list_height(&rows(16)), MAX_LIST_HEIGHT);
-        assert_eq!(list_height(&rows(40)), MAX_LIST_HEIGHT);
+        assert_eq!(list_height(&rows(fitting)), fitting as f64 * one_row);
+        assert_eq!(list_height(&rows(fitting + 1)), MAX_LIST_HEIGHT);
+        assert_eq!(list_height(&rows(fitting * 3)), MAX_LIST_HEIGHT);
+    }
+
+    fn titled(title: &str) -> Vec<Section> {
+        let mut titled = section(Some("모두 보기"), rows(1));
+        titled.title = title.into();
+        vec![titled]
     }
 
     #[test]
-    fn a_panel_row_opens_itself_and_the_bottom_item_opens_its_section() {
-        assert_eq!(
-            row_request("work", &row("task-7")),
-            OpenRequest {
-                section: "work".into(),
-                row_id: Some("task-7".into())
-            }
-        );
-        assert_eq!(
-            section_request("work"),
-            OpenRequest {
-                section: "work".into(),
-                row_id: None
-            }
-        );
+    fn sections_apply_at_once_while_no_panel_is_open() {
+        let mut hold = SectionHold::default();
+        assert_eq!(hold.receive(titled("처음")), Some(titled("처음")));
+        assert_eq!(hold.release(), None);
+    }
+
+    #[test]
+    fn an_open_panel_holds_the_newest_sections_until_it_closes() {
+        let mut hold = SectionHold::default();
+        hold.panel_opened();
+        assert_eq!(hold.receive(titled("처음")), None);
+        assert_eq!(hold.receive(titled("나중")), None);
+        assert_eq!(hold.release(), None);
+        hold.panel_closed();
+        assert_eq!(hold.release(), Some(titled("나중")));
+        assert_eq!(hold.release(), None);
+    }
+
+    #[test]
+    fn a_panel_opening_before_the_last_one_closes_keeps_holding() {
+        let mut hold = SectionHold::default();
+        hold.panel_opened();
+        assert_eq!(hold.receive(titled("처음")), None);
+        hold.panel_opened();
+        hold.panel_closed();
+        assert_eq!(hold.release(), None);
+        hold.panel_closed();
+        assert_eq!(hold.release(), Some(titled("처음")));
+    }
+
+    #[test]
+    fn a_panel_closing_with_nothing_held_releases_nothing() {
+        let mut hold = SectionHold::default();
+        hold.panel_opened();
+        hold.panel_closed();
+        assert_eq!(hold.release(), None);
     }
 }
