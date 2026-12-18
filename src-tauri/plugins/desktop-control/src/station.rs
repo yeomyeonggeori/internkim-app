@@ -31,6 +31,7 @@ pub enum Outcome {
 pub struct StationProgram {
     pub station: PathBuf,
     pub moli: PathBuf,
+    pub chrome: Option<PathBuf>,
     pub agent_browser: PathBuf,
     pub state_directory: PathBuf,
 }
@@ -40,6 +41,7 @@ impl StationProgram {
         Self {
             station: directory.join(executable_name(PROGRAM)),
             moli: directory.join(executable_name(MOLI)),
+            chrome: installed_chrome(),
             agent_browser: directory.join(executable_name(AGENT_BROWSER)),
             state_directory,
         }
@@ -52,11 +54,16 @@ impl StationProgram {
     }
 
     fn spawn(&self) -> std::io::Result<Child> {
-        Command::new(&self.station)
+        let mut command = Command::new(&self.station);
+        command
             .arg("--state-directory")
             .arg(&self.state_directory)
             .arg("--moli")
-            .arg(&self.moli)
+            .arg(&self.moli);
+        if let Some(chrome) = &self.chrome {
+            command.arg("--chrome").arg(chrome);
+        }
+        command
             .arg("--agent-browser")
             .arg(&self.agent_browser)
             .stdin(Stdio::piped())
@@ -257,6 +264,28 @@ fn request_id_of(document: &Value) -> Option<&str> {
     document.get(REQUEST_ID_FIELD)?.as_str()
 }
 
+const CHROME_IN_AN_APPLICATIONS_FOLDER: &str = "Google Chrome.app/Contents/MacOS/Google Chrome";
+
+fn installed_chrome() -> Option<PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let home_applications =
+        std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Applications"));
+    chrome_among(
+        [Some(PathBuf::from("/Applications")), home_applications]
+            .into_iter()
+            .flatten(),
+    )
+}
+
+fn chrome_among(folders: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    folders
+        .into_iter()
+        .map(|folder| folder.join(CHROME_IN_AN_APPLICATIONS_FOLDER))
+        .find(|candidate| is_executable(candidate))
+}
+
 fn executable_name(program: &str) -> String {
     format!("{program}{}", std::env::consts::EXE_SUFFIX)
 }
@@ -343,7 +372,10 @@ touch "$here/closed" 2>/dev/null
         }
 
         pub fn program(&self) -> StationProgram {
-            StationProgram::bundled(&self.directory, self.directory.join("browsers"))
+            StationProgram {
+                chrome: None,
+                ..StationProgram::bundled(&self.directory, self.directory.join("browsers"))
+            }
         }
 
         pub fn station(&self) -> Station {
@@ -400,6 +432,37 @@ touch "$here/closed" 2>/dev/null
             assert_eq!(
                 fake.read("arguments"),
                 format!("--state-directory\n{directory}/browsers\n--moli\n{directory}/moli\n--agent-browser\n{directory}/agent-browser\n")
+            );
+        });
+    }
+
+    #[test]
+    fn hands_the_station_a_chrome_it_finds_so_the_agents_browser_is_a_window_of_it() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let fake = FakeStation::bundled();
+        let folder = fake.directory.join("Applications");
+        let chrome = folder.join(CHROME_IN_AN_APPLICATIONS_FOLDER);
+        fs::create_dir_all(chrome.parent().unwrap()).unwrap();
+        fs::write(&chrome, "").unwrap();
+        fs::set_permissions(&chrome, fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert_eq!(
+            chrome_among([fake.directory.join("nowhere"), folder.clone()]),
+            Some(chrome.clone())
+        );
+        assert_eq!(chrome_among([fake.directory.join("nowhere")]), None);
+
+        block_on(async {
+            let station = Station::new(StationProgram {
+                chrome: Some(chrome.clone()),
+                ..fake.program()
+            });
+            let asked = request("request-1", "snapshot");
+            assert_eq!(station.answer(&asked).await, Outcome::Answered(asked));
+            let directory = fake.directory.display();
+            assert_eq!(
+                fake.read("arguments"),
+                format!("--state-directory\n{directory}/browsers\n--moli\n{directory}/moli\n--chrome\n{}\n--agent-browser\n{directory}/agent-browser\n", chrome.display())
             );
         });
     }
