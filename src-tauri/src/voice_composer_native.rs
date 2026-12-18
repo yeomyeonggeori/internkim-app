@@ -1,6 +1,8 @@
 use crate::composer_button::{self, CircleButton};
 use crate::motion::{follow, Tween};
-use crate::voice_composer::{button_for, Activity, Ask, AskPhase, Button, Recording, Speech};
+use crate::voice_composer::{
+    button_for, hand_off_lapsed, Activity, Ask, AskPhase, Button, Recording, Speech, HAND_OFF,
+};
 use crate::voice_recorder::{Recorder, CONTENT_TYPE};
 use objc2::{
     define_class, msg_send,
@@ -104,6 +106,11 @@ define_class!(
         fn frame(&self, _timer: &NSTimer) {
             with_composer(|composer| composer.advance(Instant::now()));
         }
+
+        #[unsafe(method(handOffLapsed:))]
+        fn hand_off_lapsed(&self, _timer: &NSTimer) {
+            with_composer(|composer| composer.check_the_hand_off(Instant::now()));
+        }
     }
 
     unsafe impl NSObjectProtocol for ComposerTarget {}
@@ -142,6 +149,10 @@ struct Composer {
     target: Retained<ComposerTarget>,
     activity: Cell<Activity>,
     speech: Cell<Speech>,
+    takes_asks: Cell<bool>,
+    is_wanted: Cell<bool>,
+    handed_at: Cell<Option<Instant>>,
+    unanswered_text: RefCell<Option<String>>,
     presence: Cell<Tween>,
     resting_origin: Cell<NSPoint>,
     reduces_motion: bool,
@@ -184,6 +195,10 @@ pub fn install(mtm: MainThreadMarker, placeholder: &str, ask: impl Fn(Ask) + 'st
         target,
         activity: Cell::new(Activity::Idle),
         speech: Cell::new(Speech::Unavailable),
+        takes_asks: Cell::new(false),
+        is_wanted: Cell::new(false),
+        handed_at: Cell::new(None),
+        unanswered_text: RefCell::new(None),
         presence: Cell::new(Tween::settled(0.0)),
         resting_origin: Cell::new(NSPoint::new(0.0, 0.0)),
         reduces_motion,
@@ -254,8 +269,46 @@ impl Composer {
     }
 
     fn ask(&self, ask: Ask) {
+        self.handed_at.set(Some(Instant::now()));
         self.become_active(Activity::Working);
+        self.watch_the_hand_off();
         (self.target.ivars().ask)(ask);
+    }
+
+    fn watch_the_hand_off(&self) {
+        let timer = unsafe {
+            NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
+                HAND_OFF.as_secs_f64() + FRAME_INTERVAL,
+                &self.target,
+                sel!(handOffLapsed:),
+                None,
+                false,
+            )
+        };
+        unsafe { NSRunLoop::currentRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes) };
+    }
+
+    fn check_the_hand_off(&self, now: Instant) {
+        if !hand_off_lapsed(self.handed_at.get(), now) {
+            return;
+        }
+        eprintln!("the page did not take what was asked within {HAND_OFF:?}");
+        self.fail();
+    }
+
+    fn fail(&self) {
+        self.handed_at.set(None);
+        if let Some(text) = self.unanswered_text.borrow_mut().take() {
+            self.field.setStringValue(&NSString::from_str(&text));
+        }
+        self.become_active(Activity::Failed);
+    }
+
+    fn take_the_answer(&self) {
+        self.handed_at.set(None);
+        self.unanswered_text.borrow_mut().take();
+        self.become_active(Activity::Idle);
+        self.disappear();
     }
 
     fn press(&self) {
@@ -274,6 +327,7 @@ impl Composer {
 
     fn send_text(&self) {
         let text = self.text();
+        *self.unanswered_text.borrow_mut() = Some(text.clone());
         self.field.setStringValue(&NSString::new());
         self.ask(Ask::Text { text });
     }
@@ -315,6 +369,9 @@ impl Composer {
     }
 
     fn appear(&self) {
+        if !self.takes_asks.get() || !self.is_wanted.get() {
+            return;
+        }
         let now = Instant::now();
         let presence = self.presence.get();
         if self.panel.isVisible() && presence.target() == 1.0 {
@@ -436,7 +493,10 @@ fn press() {
 }
 
 pub fn appear_with_menu() {
-    with_composer(Composer::appear);
+    with_composer(|composer| {
+        composer.is_wanted.set(true);
+        composer.appear();
+    });
 }
 
 pub fn menu_closed() {
@@ -445,6 +505,7 @@ pub fn menu_closed() {
             return composer.take_the_keyboard();
         }
         if !composer.is_busy() {
+            composer.is_wanted.set(false);
             composer.disappear();
         }
     });
@@ -456,25 +517,33 @@ pub fn hide() {
             return;
         }
         composer.become_active(Activity::Idle);
+        composer.is_wanted.set(false);
         composer.disappear();
     });
 }
 
-pub fn show_speech(readiness: Option<f64>) {
+pub fn show_page(takes_asks: bool, speech_readiness: Option<f64>) {
     with_composer(|composer| {
-        composer.speech.set(Speech::of(readiness));
+        composer.takes_asks.set(takes_asks);
+        composer.speech.set(Speech::of(speech_readiness));
         composer.refresh();
+        if takes_asks {
+            return composer.appear();
+        }
+        if !composer.is_busy() {
+            composer.disappear();
+        }
     });
 }
 
 pub fn show_phase(phase: AskPhase) {
     with_composer(|composer| match phase {
-        AskPhase::Working => composer.become_active(Activity::Working),
-        AskPhase::Failed => composer.become_active(Activity::Failed),
-        AskPhase::Answered => {
-            composer.become_active(Activity::Idle);
-            composer.disappear();
+        AskPhase::Working => {
+            composer.handed_at.set(None);
+            composer.become_active(Activity::Working);
         }
+        AskPhase::Failed => composer.fail(),
+        AskPhase::Answered => composer.take_the_answer(),
     });
 }
 

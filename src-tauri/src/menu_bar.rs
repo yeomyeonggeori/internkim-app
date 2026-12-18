@@ -140,6 +140,8 @@ struct PageState {
     attendance: Option<Attendance>,
     #[serde(default)]
     speech_readiness: Option<f64>,
+    #[serde(default)]
+    takes_asks: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -196,10 +198,11 @@ fn follow_the_page<R: Runtime>(app: &App<R>, app_version: String) {
         let versions = versions_of(&app_version, state.host_version);
         let attendance = state.attendance;
         let speech_readiness = state.speech_readiness;
+        let takes_asks = state.takes_asks;
         let shown = handle.run_on_main_thread(move || {
             menu_bar_native::show_versions(versions);
             menu_bar_native::show_attendance(attendance);
-            voice_composer_native::show_speech(speech_readiness);
+            voice_composer_native::show_page(takes_asks, speech_readiness);
         });
         if let Err(error) = shown {
             eprintln!("the menu bar kept an old page state: {error}");
@@ -368,6 +371,17 @@ mod tests {
     }
 
     #[test]
+    fn only_a_page_that_says_so_takes_asks() {
+        let older_page = page_state_in(r#"{"hostVersion":null,"attendance":null}"#).unwrap();
+        assert!(!older_page.takes_asks);
+        let page = page_state_in(
+            r#"{"hostVersion":null,"attendance":null,"speechReadiness":null,"takesAsks":true}"#,
+        )
+        .unwrap();
+        assert!(page.takes_asks);
+    }
+
+    #[test]
     fn a_page_that_knows_nothing_yet_hides_the_host_and_the_clock() {
         let state = page_state_in(r#"{"hostVersion":"  ","attendance":null}"#).unwrap();
         assert_eq!(
@@ -375,7 +389,8 @@ mod tests {
             PageState {
                 host_version: None,
                 attendance: None,
-                speech_readiness: None
+                speech_readiness: None,
+                takes_asks: false
             }
         );
         assert!(page_state_in(
