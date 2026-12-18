@@ -394,7 +394,11 @@ fn text_field(
 
 impl Composer {
     fn text(&self) -> String {
-        self.field.stringValue().to_string().trim().to_string()
+        let text = match self.field.currentEditor() {
+            Some(editor) => editor.string(),
+            None => self.field.stringValue(),
+        };
+        text.to_string().trim().to_string()
     }
 
     fn refresh(&self) {
@@ -674,7 +678,9 @@ impl Composer {
     }
 
     fn take_the_keyboard(&self) {
-        NSApplication::sharedApplication(self.mtm).activate();
+        let application = NSApplication::sharedApplication(self.mtm);
+        #[allow(deprecated)]
+        application.activateIgnoringOtherApps(true);
         self.panel.makeKeyAndOrderFront(None);
         self.panel.makeFirstResponder(Some(&self.field));
     }
