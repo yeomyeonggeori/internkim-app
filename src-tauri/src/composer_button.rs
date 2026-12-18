@@ -1,4 +1,4 @@
-use crate::motion::{shake_offset, Tween};
+use crate::motion::Tween;
 use crate::voice_composer::Button;
 use objc2::{
     define_class, msg_send, rc::Retained, runtime::NSObject, DefinedClass, MainThreadMarker,
@@ -22,11 +22,8 @@ const DISABLED_OPACITY: f64 = 0.12;
 const LEVEL_RING_OPACITY: f64 = 0.35;
 const LEVEL_RING_GAP: f64 = 1.5;
 const LEVEL_RING_REACH: f64 = 5.0;
-const SHAKE_AMPLITUDE: f64 = 4.0;
 const SWAP: Duration = Duration::from_millis(140);
 const PROGRESS: Duration = Duration::from_millis(250);
-const SHAKE: Duration = Duration::from_millis(320);
-const SECONDS_PER_TURN: f64 = 1.0;
 
 pub struct ButtonState {
     look: Cell<Button>,
@@ -34,9 +31,6 @@ pub struct ButtonState {
     swap: Cell<Tween>,
     progress: Cell<Tween>,
     level: Cell<f64>,
-    turning_since: Cell<Instant>,
-    shaking_since: Cell<Option<Instant>>,
-    resting_x: f64,
     reduces_motion: bool,
     symbol: Retained<NSImageView>,
     press: Box<dyn Fn()>,
@@ -81,9 +75,6 @@ impl CircleButton {
             swap: Cell::new(Tween::settled(1.0)),
             progress: Cell::new(Tween::settled(0.0)),
             level: Cell::new(0.0),
-            turning_since: Cell::new(Instant::now()),
-            shaking_since: Cell::new(None),
-            resting_x: origin.x,
             reduces_motion,
             symbol: symbol.clone(),
             press: Box::new(press),
@@ -109,12 +100,6 @@ impl CircleButton {
         }
         state.previous.set(current);
         state.swap.set(Tween::settled(0.0).toward(1.0, SWAP, now));
-        if look == Button::Waiting {
-            state.turning_since.set(now);
-        }
-        if look == Button::Failed && !state.reduces_motion {
-            state.shaking_since.set(Some(now));
-        }
         let (name, tint) = symbol_of(look);
         let image = name.and_then(|name| {
             NSImage::imageWithSystemSymbolName_accessibilityDescription(
@@ -134,12 +119,9 @@ impl CircleButton {
 
     pub fn advance(&self, now: Instant) -> bool {
         self.place_symbol(now);
-        let is_shaking = self.place_while_shaking(now);
         self.setNeedsDisplay(true);
         let state = self.ivars();
-        let keeps_moving = matches!(state.look.get(), Button::Waiting | Button::Stop);
-        keeps_moving
-            || is_shaking
+        state.look.get() == Button::Stop
             || state.swap.get().is_moving(now)
             || state.progress.get().is_moving(now)
     }
@@ -159,21 +141,6 @@ impl CircleButton {
             NSSize::new(side, side),
         ));
         state.symbol.setAlphaValue(shown);
-    }
-
-    fn place_while_shaking(&self, now: Instant) -> bool {
-        let state = self.ivars();
-        let Some(since) = state.shaking_since.get() else {
-            return false;
-        };
-        let progress = now.saturating_duration_since(since).as_secs_f64() / SHAKE.as_secs_f64();
-        let offset = shake_offset(progress, SHAKE_AMPLITUDE);
-        let origin = self.frame().origin;
-        self.setFrameOrigin(NSPoint::new(state.resting_x + offset, origin.y));
-        if progress >= 1.0 {
-            state.shaking_since.set(None);
-        }
-        progress < 1.0
     }
 
     fn draw(&self, now: Instant) {
@@ -206,28 +173,6 @@ impl CircleButton {
                     shown,
                 );
             }
-            Button::Waiting => {
-                stroke_arc(
-                    center,
-                    CIRCLE_RADIUS,
-                    0.0,
-                    360.0,
-                    &NSColor::labelColor(),
-                    TRACK_OPACITY * shown,
-                );
-                let turned = now
-                    .saturating_duration_since(state.turning_since.get())
-                    .as_secs_f64();
-                let start = (turned / SECONDS_PER_TURN).fract() * 360.0;
-                stroke_arc(
-                    center,
-                    CIRCLE_RADIUS,
-                    start,
-                    100.0,
-                    &NSColor::labelColor(),
-                    shown,
-                );
-            }
             Button::Stop if !state.reduces_motion => {
                 let radius = CIRCLE_RADIUS + LEVEL_RING_GAP + state.level.get() * LEVEL_RING_REACH;
                 stroke_arc(
@@ -249,10 +194,8 @@ fn symbol_of(look: Button) -> (Option<&'static str>, Retained<NSColor>) {
         Button::Microphone => (Some("mic.fill"), NSColor::windowBackgroundColor()),
         Button::Send => (Some("arrow.up"), NSColor::windowBackgroundColor()),
         Button::Stop => (Some("stop.fill"), NSColor::whiteColor()),
-        Button::Failed => (Some("exclamationmark"), NSColor::whiteColor()),
         Button::Disabled => (Some("arrow.up"), NSColor::tertiaryLabelColor()),
         Button::Preparing(_) => (Some("mic.fill"), NSColor::tertiaryLabelColor()),
-        Button::Waiting => (None, NSColor::labelColor()),
     }
 }
 
@@ -260,9 +203,8 @@ fn fill_of(look: Button) -> Option<(Retained<NSColor>, f64)> {
     match look {
         Button::Microphone | Button::Send => Some((NSColor::labelColor(), 1.0)),
         Button::Stop => Some((NSColor::systemRedColor(), 1.0)),
-        Button::Failed => Some((NSColor::systemOrangeColor(), 1.0)),
         Button::Disabled => Some((NSColor::labelColor(), DISABLED_OPACITY)),
-        Button::Preparing(_) | Button::Waiting => None,
+        Button::Preparing(_) => None,
     }
 }
 

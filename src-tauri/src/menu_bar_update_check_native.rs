@@ -88,7 +88,9 @@ pub fn update_check_view(
     title: &'static str,
     perform: Rc<dyn Fn(Action)>,
 ) -> Retained<NSView> {
-    Retained::into_super(UpdateCheckRowView::new(mtm, title, perform))
+    let view = Retained::into_super(UpdateCheckRowView::new(mtm, title, perform));
+    place_status_in(mtm, &view, MENU_ITEM_HEIGHT);
+    view
 }
 
 struct Status {
@@ -153,7 +155,7 @@ thread_local! {
     static STATUS: RefCell<Option<Status>> = const { RefCell::new(None) };
 }
 
-pub fn place_status_in(mtm: MainThreadMarker, view: &NSView, height: f64) {
+fn place_status_in(mtm: MainThreadMarker, view: &NSView, height: f64) {
     STATUS.with_borrow_mut(|slot| {
         slot.get_or_insert_with(|| Status::new(mtm))
             .place_in(view, height)

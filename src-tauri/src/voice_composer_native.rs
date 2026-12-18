@@ -1,7 +1,8 @@
 use crate::composer_button::{self, CircleButton};
 use crate::motion::{follow, Tween};
 use crate::voice_composer::{
-    button_for, hand_off_lapsed, Activity, Ask, AskPhase, Button, Recording, Speech, HAND_OFF,
+    button_for, hand_off_lapsed, Activity, AnswerPlace, Ask, AskReport, Button, ComposerWording,
+    Failure, Recording, Speech, Status, HAND_OFF,
 };
 use crate::voice_recorder::{Recorder, CONTENT_TYPE};
 use objc2::{
@@ -11,11 +12,12 @@ use objc2::{
     sel, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSColor, NSControlTextEditingDelegate, NSEvent,
-    NSFocusRingType, NSFont, NSPanel, NSResponder, NSScreen, NSStatusWindowLevel, NSTextField,
-    NSTextFieldDelegate, NSTextView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
-    NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowCollectionBehavior,
-    NSWindowStyleMask, NSWorkspace,
+    NSApplication, NSBackingStoreType, NSButton, NSColor, NSControlSize,
+    NSControlTextEditingDelegate, NSEvent, NSFocusRingType, NSFont, NSLineBreakMode, NSPanel,
+    NSProgressIndicator, NSProgressIndicatorStyle, NSResponder, NSScreen, NSStatusWindowLevel,
+    NSTextField, NSTextFieldDelegate, NSTextView, NSView, NSVisualEffectBlendingMode,
+    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow,
+    NSWindowCollectionBehavior, NSWindowDelegate, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{
     NSNotification, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
@@ -27,7 +29,13 @@ use std::{
 };
 
 const PANEL_WIDTH: f64 = 440.0;
-const PANEL_HEIGHT: f64 = 52.0;
+const COMPOSER_HEIGHT: f64 = 52.0;
+const LINE_HEIGHT: f64 = 32.0;
+const LINE_GAP: f64 = 6.0;
+const PANEL_HEIGHT: f64 = COMPOSER_HEIGHT + LINE_GAP + LINE_HEIGHT;
+const LINE_INSET: f64 = 16.0;
+const LINE_ACCESSORY_WIDTH: f64 = 56.0;
+const SPINNER_SIDE: f64 = 16.0;
 const SCREEN_MARGIN: f64 = 24.0;
 const FIELD_INSET: f64 = 20.0;
 const FIELD_HEIGHT: f64 = 20.0;
@@ -92,6 +100,7 @@ impl ComposerPanel {
 
 struct ComposerTargetState {
     ask: Box<dyn Fn(Ask)>,
+    open: Box<dyn Fn(AnswerPlace)>,
 }
 
 define_class!(
@@ -110,6 +119,11 @@ define_class!(
         #[unsafe(method(handOffLapsed:))]
         fn hand_off_lapsed(&self, _timer: &NSTimer) {
             with_composer(|composer| composer.check_the_hand_off(Instant::now()));
+        }
+
+        #[unsafe(method(retry:))]
+        fn retry(&self, _sender: Option<&AnyObject>) {
+            with_composer(Composer::retry);
         }
     }
 
@@ -132,12 +146,114 @@ define_class!(
     }
 
     unsafe impl NSTextFieldDelegate for ComposerTarget {}
+
+    unsafe impl NSWindowDelegate for ComposerTarget {
+        #[unsafe(method(windowDidResignKey:))]
+        fn window_did_resign_key(&self, _notification: &NSNotification) {
+            hide();
+        }
+    }
 );
 
 impl ComposerTarget {
-    fn new(mtm: MainThreadMarker, ask: impl Fn(Ask) + 'static) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(ComposerTargetState { ask: Box::new(ask) });
+    fn new(
+        mtm: MainThreadMarker,
+        ask: impl Fn(Ask) + 'static,
+        open: impl Fn(AnswerPlace) + 'static,
+    ) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(ComposerTargetState {
+            ask: Box::new(ask),
+            open: Box::new(open),
+        });
         unsafe { msg_send![super(this), init] }
+    }
+}
+
+struct StatusLine {
+    surface: Retained<NSVisualEffectView>,
+    label: Retained<NSTextField>,
+    spinner: Retained<NSProgressIndicator>,
+    retry: Retained<NSButton>,
+}
+
+impl StatusLine {
+    fn new(mtm: MainThreadMarker, target: &ComposerTarget, retry_title: &str) -> Self {
+        let surface = frosted_surface(
+            mtm,
+            NSRect::new(
+                NSPoint::new(0.0, COMPOSER_HEIGHT + LINE_GAP),
+                NSSize::new(PANEL_WIDTH, LINE_HEIGHT),
+            ),
+        );
+        let label = NSTextField::labelWithString(&NSString::new(), mtm);
+        label.setFont(Some(&NSFont::systemFontOfSize(13.0)));
+        label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+        let label_height = 17.0;
+        label.setFrame(NSRect::new(
+            NSPoint::new(LINE_INSET, (LINE_HEIGHT - label_height) / 2.0),
+            NSSize::new(
+                PANEL_WIDTH - LINE_INSET * 2.0 - LINE_ACCESSORY_WIDTH,
+                label_height,
+            ),
+        ));
+        let spinner = NSProgressIndicator::new(mtm);
+        spinner.setStyle(NSProgressIndicatorStyle::Spinning);
+        spinner.setControlSize(NSControlSize::Small);
+        spinner.setDisplayedWhenStopped(false);
+        spinner.setFrame(NSRect::new(
+            NSPoint::new(
+                PANEL_WIDTH - LINE_INSET - SPINNER_SIDE,
+                (LINE_HEIGHT - SPINNER_SIDE) / 2.0,
+            ),
+            NSSize::new(SPINNER_SIDE, SPINNER_SIDE),
+        ));
+        let retry = unsafe {
+            NSButton::buttonWithTitle_target_action(
+                &NSString::from_str(retry_title),
+                Some(target),
+                Some(sel!(retry:)),
+                mtm,
+            )
+        };
+        retry.setBordered(false);
+        retry.setFont(Some(&NSFont::boldSystemFontOfSize(13.0)));
+        retry.setContentTintColor(Some(&NSColor::controlAccentColor()));
+        retry.setFrame(NSRect::new(
+            NSPoint::new(
+                PANEL_WIDTH - LINE_INSET - LINE_ACCESSORY_WIDTH,
+                (LINE_HEIGHT - label_height - 4.0) / 2.0,
+            ),
+            NSSize::new(LINE_ACCESSORY_WIDTH, label_height + 4.0),
+        ));
+        surface.addSubview(&label);
+        surface.addSubview(&spinner);
+        surface.addSubview(&retry);
+        surface.setAlphaValue(0.0);
+        Self {
+            surface,
+            label,
+            spinner,
+            retry,
+        }
+    }
+
+    fn show(&self, status: &Status, line: Option<String>) {
+        if let Some(line) = line {
+            self.label.setStringValue(&NSString::from_str(&line));
+        }
+        let is_failed = matches!(status, Status::Failed(_));
+        let color = if is_failed {
+            NSColor::systemRedColor()
+        } else {
+            NSColor::secondaryLabelColor()
+        };
+        self.label.setTextColor(Some(&color));
+        self.retry.setHidden(!is_failed);
+        if matches!(status, Status::Waiting { .. }) {
+            unsafe { self.spinner.startAnimation(None) };
+        } else {
+            unsafe { self.spinner.stopAnimation(None) };
+        }
     }
 }
 
@@ -147,13 +263,18 @@ struct Composer {
     field: Retained<NSTextField>,
     button: Retained<CircleButton>,
     target: Retained<ComposerTarget>,
+    line: StatusLine,
+    wording: ComposerWording,
     activity: Cell<Activity>,
     speech: Cell<Speech>,
+    status: RefCell<Status>,
     takes_asks: Cell<bool>,
     is_wanted: Cell<bool>,
     handed_at: Cell<Option<Instant>>,
     unanswered_text: RefCell<Option<String>>,
+    last_ask: RefCell<Option<Ask>>,
     presence: Cell<Tween>,
+    line_presence: Cell<Tween>,
     resting_origin: Cell<NSPoint>,
     reduces_motion: bool,
     recorder: RefCell<Option<Recorder>>,
@@ -173,33 +294,60 @@ fn with_composer(action: impl FnOnce(&Composer)) {
     });
 }
 
-pub fn install(mtm: MainThreadMarker, placeholder: &str, ask: impl Fn(Ask) + 'static) {
+pub fn install(
+    mtm: MainThreadMarker,
+    wording: ComposerWording,
+    ask: impl Fn(Ask) + 'static,
+    open: impl Fn(AnswerPlace) + 'static,
+) {
     let reduces_motion = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
     let panel = ComposerPanel::new(mtm);
-    let target = ComposerTarget::new(mtm, ask);
-    let surface = frosted_surface(mtm);
-    let field = text_field(mtm, placeholder, &target);
+    let target = ComposerTarget::new(mtm, ask, open);
+    panel.setDelegate(Some(ProtocolObject::from_ref(&*target)));
+    let root = NSView::initWithFrame(
+        NSView::alloc(mtm),
+        NSRect::new(
+            NSPoint::new(0.0, 0.0),
+            NSSize::new(PANEL_WIDTH, PANEL_HEIGHT),
+        ),
+    );
+    let surface = frosted_surface(
+        mtm,
+        NSRect::new(
+            NSPoint::new(0.0, 0.0),
+            NSSize::new(PANEL_WIDTH, COMPOSER_HEIGHT),
+        ),
+    );
+    let field = text_field(mtm, wording.placeholder, &target);
     surface.addSubview(&field);
     let button_origin = NSPoint::new(
         PANEL_WIDTH - BUTTON_INSET - composer_button::SIDE,
-        (PANEL_HEIGHT - composer_button::SIDE) / 2.0,
+        (COMPOSER_HEIGHT - composer_button::SIDE) / 2.0,
     );
     let button = CircleButton::new(mtm, button_origin, reduces_motion, press);
     surface.addSubview(&button);
-    panel.setContentView(Some(&surface));
+    let line = StatusLine::new(mtm, &target, wording.retry);
+    root.addSubview(&surface);
+    root.addSubview(&line.surface);
+    panel.setContentView(Some(&root));
     let composer = Composer {
         mtm,
         panel,
         field,
         button,
         target,
+        line,
+        wording,
         activity: Cell::new(Activity::Idle),
         speech: Cell::new(Speech::Unavailable),
+        status: RefCell::new(Status::Quiet),
         takes_asks: Cell::new(false),
         is_wanted: Cell::new(false),
         handed_at: Cell::new(None),
         unanswered_text: RefCell::new(None),
+        last_ask: RefCell::new(None),
         presence: Cell::new(Tween::settled(0.0)),
+        line_presence: Cell::new(Tween::settled(0.0)),
         resting_origin: Cell::new(NSPoint::new(0.0, 0.0)),
         reduces_motion,
         recorder: RefCell::new(None),
@@ -210,18 +358,14 @@ pub fn install(mtm: MainThreadMarker, placeholder: &str, ask: impl Fn(Ask) + 'st
     COMPOSER.with_borrow_mut(|slot| *slot = Some(composer));
 }
 
-fn frosted_surface(mtm: MainThreadMarker) -> Retained<NSVisualEffectView> {
-    let frame = NSRect::new(
-        NSPoint::new(0.0, 0.0),
-        NSSize::new(PANEL_WIDTH, PANEL_HEIGHT),
-    );
+fn frosted_surface(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSVisualEffectView> {
     let surface = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), frame);
     surface.setMaterial(NSVisualEffectMaterial::HUDWindow);
     surface.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
     surface.setState(NSVisualEffectState::Active);
     surface.setWantsLayer(true);
     if let Some(layer) = surface.layer() {
-        layer.setCornerRadius(PANEL_HEIGHT / 2.0);
+        layer.setCornerRadius(frame.size.height / 2.0);
         layer.setMasksToBounds(true);
     }
     surface
@@ -242,7 +386,7 @@ fn text_field(
     unsafe { field.setDelegate(Some(ProtocolObject::from_ref(target))) };
     let width = PANEL_WIDTH - FIELD_INSET - composer_button::SIDE - BUTTON_INSET * 2.0;
     field.setFrame(NSRect::new(
-        NSPoint::new(FIELD_INSET, (PANEL_HEIGHT - FIELD_HEIGHT) / 2.0),
+        NSPoint::new(FIELD_INSET, (COMPOSER_HEIGHT - FIELD_HEIGHT) / 2.0),
         NSSize::new(width, FIELD_HEIGHT),
     ));
     field
@@ -250,7 +394,11 @@ fn text_field(
 
 impl Composer {
     fn text(&self) -> String {
-        self.field.stringValue().to_string().trim().to_string()
+        let text = match self.field.currentEditor() {
+            Some(editor) => editor.string(),
+            None => self.field.stringValue(),
+        };
+        text.to_string().trim().to_string()
     }
 
     fn refresh(&self) {
@@ -268,9 +416,24 @@ impl Composer {
         self.refresh();
     }
 
+    fn show_status(&self, status: Status) {
+        let line = self.wording.line_of(&status);
+        let target = if line.is_some() { 1.0 } else { 0.0 };
+        self.line.show(&status, line);
+        *self.status.borrow_mut() = status;
+        let now = Instant::now();
+        let duration = if target == 1.0 { ENTER } else { EXIT };
+        self.line_presence
+            .set(self.line_presence.get().toward(target, duration, now));
+        self.keep_drawing();
+    }
+
     fn ask(&self, ask: Ask) {
         self.handed_at.set(Some(Instant::now()));
-        self.become_active(Activity::Working);
+        self.show_status(Status::Waiting {
+            question: ask.question(),
+        });
+        *self.last_ask.borrow_mut() = Some(ask.clone());
         self.watch_the_hand_off();
         (self.target.ivars().ask)(ask);
     }
@@ -293,22 +456,52 @@ impl Composer {
             return;
         }
         eprintln!("the page did not take what was asked within {HAND_OFF:?}");
-        self.fail();
+        self.fail(Failure::PageSilent);
     }
 
-    fn fail(&self) {
+    fn take_the_report(&self, report: AskReport) {
+        match report {
+            AskReport::Working { question } => {
+                self.handed_at.set(None);
+                if question.is_some() {
+                    self.show_status(Status::Waiting { question });
+                }
+            }
+            AskReport::Failed { failure } => self.fail(failure),
+            AskReport::Answered { answer } => self.take_the_answer(answer),
+        }
+    }
+
+    fn fail(&self, failure: Failure) {
         self.handed_at.set(None);
         if let Some(text) = self.unanswered_text.borrow_mut().take() {
             self.field.setStringValue(&NSString::from_str(&text));
+            self.refresh();
         }
-        self.become_active(Activity::Failed);
+        self.show_status(Status::Failed(failure));
     }
 
-    fn take_the_answer(&self) {
+    fn take_the_answer(&self, answer: AnswerPlace) {
         self.handed_at.set(None);
         self.unanswered_text.borrow_mut().take();
-        self.become_active(Activity::Idle);
+        self.last_ask.borrow_mut().take();
+        self.show_status(Status::Quiet);
+        if !self.is_shown() {
+            return;
+        }
+        (self.target.ivars().open)(answer);
+        self.is_wanted.set(false);
         self.disappear();
+    }
+
+    fn retry(&self) {
+        if !self.text().is_empty() {
+            return self.send_text();
+        }
+        let last_ask = self.last_ask.borrow().clone();
+        if let Some(ask) = last_ask {
+            self.ask(ask);
+        }
     }
 
     fn press(&self) {
@@ -320,8 +513,7 @@ impl Composer {
             Button::Send => self.send_text(),
             Button::Microphone => self.start_recording(),
             Button::Stop => self.send_recording(),
-            Button::Failed => self.become_active(Activity::Idle),
-            Button::Waiting | Button::Preparing(_) | Button::Disabled => {}
+            Button::Preparing(_) | Button::Disabled => {}
         }
     }
 
@@ -329,6 +521,7 @@ impl Composer {
         let text = self.text();
         *self.unanswered_text.borrow_mut() = Some(text.clone());
         self.field.setStringValue(&NSString::new());
+        self.refresh();
         self.ask(Ask::Text { text });
     }
 
@@ -341,14 +534,15 @@ impl Composer {
             }
             Err(error) => {
                 eprintln!("the voice composer did not record: {error}");
-                self.become_active(Activity::Failed);
+                self.show_status(Status::Failed(Failure::NoMicrophone));
             }
         }
     }
 
     fn send_recording(&self) {
+        self.become_active(Activity::Idle);
         let Some(recorder) = self.recorder.borrow_mut().take() else {
-            return self.become_active(Activity::Idle);
+            return;
         };
         match recorder.finish() {
             Ok(content_base64) => self.ask(Ask::Recording {
@@ -359,13 +553,17 @@ impl Composer {
             }),
             Err(error) => {
                 eprintln!("the voice composer lost its recording: {error}");
-                self.become_active(Activity::Failed);
+                self.show_status(Status::Failed(Failure::NotHeard));
             }
         }
     }
 
-    fn is_busy(&self) -> bool {
-        matches!(self.activity.get(), Activity::Recording | Activity::Working)
+    fn is_recording(&self) -> bool {
+        self.activity.get() == Activity::Recording
+    }
+
+    fn is_shown(&self) -> bool {
+        self.panel.isVisible() && self.presence.get().target() == 1.0
     }
 
     fn appear(&self) {
@@ -407,6 +605,8 @@ impl Composer {
 
     fn advance(&self, now: Instant) {
         let is_settling = self.place_while_settling(now);
+        let line_presence = self.line_presence.get();
+        self.line.surface.setAlphaValue(line_presence.value(now));
         if let Some(recorder) = self.recorder.borrow().as_ref() {
             let heard = loudness_of(recorder.decibels());
             self.level.set(follow(
@@ -420,7 +620,7 @@ impl Composer {
         let is_moving = self.button.advance(now);
         self.panel.displayIfNeeded();
         CATransaction::flush();
-        if !is_settling && !is_moving {
+        if !is_settling && !is_moving && !line_presence.is_moving(now) {
             self.stop_drawing();
         }
     }
@@ -478,9 +678,19 @@ impl Composer {
     }
 
     fn take_the_keyboard(&self) {
-        NSApplication::sharedApplication(self.mtm).activate();
+        let application = NSApplication::sharedApplication(self.mtm);
+        #[allow(deprecated)]
+        application.activateIgnoringOtherApps(true);
         self.panel.makeKeyAndOrderFront(None);
         self.panel.makeFirstResponder(Some(&self.field));
+    }
+
+    fn step_away(&self) {
+        if self.is_recording() {
+            return;
+        }
+        self.is_wanted.set(false);
+        self.disappear();
     }
 }
 
@@ -504,22 +714,12 @@ pub fn menu_closed() {
         if composer.holds_the_pointer() {
             return composer.take_the_keyboard();
         }
-        if !composer.is_busy() {
-            composer.is_wanted.set(false);
-            composer.disappear();
-        }
+        composer.step_away();
     });
 }
 
 pub fn hide() {
-    with_composer(|composer| {
-        if composer.is_busy() {
-            return;
-        }
-        composer.become_active(Activity::Idle);
-        composer.is_wanted.set(false);
-        composer.disappear();
-    });
+    with_composer(Composer::step_away);
 }
 
 pub fn show_page(takes_asks: bool, speech_readiness: Option<f64>) {
@@ -530,31 +730,10 @@ pub fn show_page(takes_asks: bool, speech_readiness: Option<f64>) {
         if takes_asks {
             return composer.appear();
         }
-        if !composer.is_busy() {
-            composer.disappear();
-        }
+        composer.step_away();
     });
 }
 
-pub fn show_phase(phase: AskPhase) {
-    with_composer(|composer| match phase {
-        AskPhase::Working => {
-            composer.handed_at.set(None);
-            composer.become_active(Activity::Working);
-        }
-        AskPhase::Failed => composer.fail(),
-        AskPhase::Answered => composer.take_the_answer(),
-    });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn loudness_spans_the_speaking_range() {
-        assert_eq!(loudness_of(-160.0), 0.0);
-        assert_eq!(loudness_of(-25.0), 0.5);
-        assert_eq!(loudness_of(0.0), 1.0);
-    }
+pub fn show_report(report: AskReport) {
+    with_composer(|composer| composer.take_the_report(report));
 }

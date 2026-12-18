@@ -19,8 +19,6 @@ mod menu_bar_move_row;
 #[cfg(target_os = "macos")]
 mod menu_bar_native;
 #[cfg(target_os = "macos")]
-mod menu_bar_section_panel;
-#[cfg(target_os = "macos")]
 mod menu_bar_section_views;
 #[cfg(target_os = "macos")]
 mod menu_bar_sections;

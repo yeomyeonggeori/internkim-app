@@ -117,14 +117,6 @@ impl Tween {
     }
 }
 
-pub fn shake_offset(progress: f64, amplitude: f64) -> f64 {
-    const SWINGS: f64 = 3.0;
-    if !(0.0..1.0).contains(&progress) {
-        return 0.0;
-    }
-    amplitude * (1.0 - progress) * (progress * SWINGS * std::f64::consts::TAU).sin()
-}
-
 pub fn follow(current: f64, target: f64, rising_share: f64, falling_share: f64) -> f64 {
     let share = if target > current {
         rising_share
@@ -156,13 +148,6 @@ mod tests {
         assert_eq!(closing.value(halfway), midway);
         assert_eq!(closing.value(halfway + Duration::from_millis(150)), 0.0);
         assert!(!closing.is_moving(halfway + Duration::from_millis(150)));
-    }
-
-    #[test]
-    fn a_shake_rests_where_it_began_and_ended() {
-        assert_eq!(shake_offset(0.0, 5.0), 0.0);
-        assert_eq!(shake_offset(1.0, 5.0), 0.0);
-        assert!(shake_offset(0.08, 5.0) > 0.0);
     }
 
     #[test]
