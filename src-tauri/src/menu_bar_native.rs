@@ -35,7 +35,7 @@ pub const CONTENT_INSET: f64 = 14.0;
 const HEADER_HEIGHT: f64 = 52.0;
 const HEADER_TEXT_GAP: f64 = 10.0;
 const STATUS_HEIGHT: f64 = 17.0;
-const SUBMENU_SYMBOL_SIDE: f64 = 12.0;
+pub(crate) const SUBMENU_SYMBOL_SIDE: f64 = 12.0;
 const LABEL_GAP: f64 = 12.0;
 const VERSION_ROW_HEIGHT: f64 = 20.0;
 const VERSION_PADDING: f64 = 4.0;
@@ -256,7 +256,12 @@ pub fn install(
     ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&action_item(mtm, &target, wording.quit, Action::Quit, "q"));
-    menu_bar_section_views::install(menu.clone(), clock_separator.clone(), perform);
+    menu_bar_section_views::install(
+        menu.clone(),
+        clock_separator.clone(),
+        perform,
+        wording.open_in_app,
+    );
     let status_item = status_item_with(mtm, &menu, wording);
     let menu_bar = MenuBar {
         _status_item: status_item,
@@ -589,7 +594,7 @@ impl HeaderView {
             NSPoint::new(0.0, 0.0),
             NSSize::new(MENU_WIDTH, HEADER_HEIGHT),
         );
-        let chevron = submenu_chevron(mtm);
+        let chevron = submenu_chevron(mtm, HEADER_HEIGHT);
         let this = Self::alloc(mtm).set_ivars(HeaderState {
             wording,
             is_allowed: Cell::new(is_allowed),
@@ -647,7 +652,10 @@ impl HeaderView {
     }
 }
 
-fn submenu_chevron(mtm: MainThreadMarker) -> Option<Retained<NSImageView>> {
+pub(crate) fn submenu_chevron(
+    mtm: MainThreadMarker,
+    row_height: f64,
+) -> Option<Retained<NSImageView>> {
     let symbol = NSImage::imageWithSystemSymbolName_accessibilityDescription(
         &NSString::from_str(SUBMENU_SYMBOL),
         None,
@@ -655,7 +663,7 @@ fn submenu_chevron(mtm: MainThreadMarker) -> Option<Retained<NSImageView>> {
     let chevron = NSImageView::imageViewWithImage(&symbol, mtm);
     chevron.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
     let x = MENU_WIDTH - CONTENT_INSET - SUBMENU_SYMBOL_SIDE;
-    let y = (HEADER_HEIGHT - SUBMENU_SYMBOL_SIDE) / 2.0;
+    let y = (row_height - SUBMENU_SYMBOL_SIDE) / 2.0;
     chevron.setFrame(NSRect::new(
         NSPoint::new(x, y),
         NSSize::new(SUBMENU_SYMBOL_SIDE, SUBMENU_SYMBOL_SIDE),

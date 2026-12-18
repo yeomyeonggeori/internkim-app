@@ -1,6 +1,9 @@
 use crate::{
     menu_bar::Action,
-    menu_bar_native::{draw_highlight, CONTENT_INSET, MENU_WIDTH},
+    menu_bar_native::{
+        draw_highlight, submenu_chevron, CONTENT_INSET, MENU_WIDTH, SUBMENU_SYMBOL_SIDE,
+    },
+    menu_bar_section_panel,
     menu_bar_sections::{Marker, Note, OpenRequest, Row, Section, Tone},
 };
 use objc2::{
@@ -12,8 +15,8 @@ use objc2::{
 use objc2_app_kit::{
     NSAccessibility, NSAttributedStringNSStringDrawing, NSAutoresizingMaskOptions, NSBezierPath,
     NSColor, NSEvent, NSFont, NSFontAttributeName, NSFontWeightMedium, NSFontWeightRegular,
-    NSFontWeightSemibold, NSForegroundColorAttributeName, NSLineBreakMode, NSMenu, NSMenuItem,
-    NSMutableParagraphStyle, NSParagraphStyleAttributeName, NSResponder, NSView,
+    NSFontWeightSemibold, NSForegroundColorAttributeName, NSImageView, NSLineBreakMode, NSMenu,
+    NSMenuItem, NSMutableParagraphStyle, NSParagraphStyleAttributeName, NSResponder, NSView,
 };
 use objc2_foundation::{NSAttributedString, NSDictionary, NSPoint, NSRect, NSSize, NSString};
 use std::{cell::RefCell, rc::Rc};
@@ -47,6 +50,7 @@ enum Content {
         section: String,
         title: String,
         see_all: Option<String>,
+        has_panel: bool,
     },
     Row {
         section: String,
@@ -68,6 +72,9 @@ impl Content {
 
     fn open_request(&self) -> Option<OpenRequest> {
         match self {
+            Content::Header {
+                has_panel: true, ..
+            } => None,
             Content::Header { section, .. } => Some(OpenRequest {
                 section: section.clone(),
                 row_id: None,
@@ -84,6 +91,7 @@ impl Content {
 struct LineState {
     content: Content,
     perform: Rc<dyn Fn(Action)>,
+    chevron: Option<Retained<NSImageView>>,
 }
 
 define_class!(
@@ -117,9 +125,25 @@ impl SectionLineView {
             NSPoint::new(0.0, 0.0),
             NSSize::new(MENU_WIDTH, content.height()),
         );
-        let this = Self::alloc(mtm).set_ivars(LineState { content, perform });
+        let chevron = matches!(
+            content,
+            Content::Header {
+                has_panel: true,
+                ..
+            }
+        )
+        .then(|| submenu_chevron(mtm, content.height()))
+        .flatten();
+        let this = Self::alloc(mtm).set_ivars(LineState {
+            content,
+            perform,
+            chevron: chevron.clone(),
+        });
         let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         view.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
+        if let Some(chevron) = &chevron {
+            view.addSubview(chevron);
+        }
         view
     }
 
@@ -146,9 +170,23 @@ impl SectionLineView {
         }
         let palette = Palette { is_highlighted };
         let width = bounds.size.width;
+        if let Some(chevron) = &self.ivars().chevron {
+            chevron.setContentTintColor(Some(&palette.secondary()));
+        }
         match &self.ivars().content {
-            Content::Header { title, see_all, .. } => {
-                draw_header(title, see_all.as_deref(), width, &palette)
+            Content::Header {
+                title,
+                see_all,
+                has_panel,
+                ..
+            } => {
+                let chevron_room = if *has_panel {
+                    SUBMENU_SYMBOL_SIDE + NOTE_GAP
+                } else {
+                    0.0
+                };
+                let right = width - CONTENT_INSET - chevron_room;
+                draw_header(title, see_all.as_deref(), right, &palette)
             }
             Content::Row { row, .. } => draw_row(row, width, bounds.size.height, &palette),
             Content::Empty { text } => draw_empty(text, width, &palette),
@@ -156,8 +194,8 @@ impl SectionLineView {
     }
 }
 
-struct Palette {
-    is_highlighted: bool,
+pub(crate) struct Palette {
+    pub(crate) is_highlighted: bool,
 }
 
 impl Palette {
@@ -207,6 +245,7 @@ struct SectionMenu {
     menu: Retained<NSMenu>,
     anchor: Retained<NSMenuItem>,
     perform: Rc<dyn Fn(Action)>,
+    open_in_app: &'static str,
     shown: Vec<Section>,
     items: Vec<Retained<NSMenuItem>>,
 }
@@ -222,7 +261,7 @@ impl SectionMenu {
         let first = self.menu.indexOfItem(&self.anchor) + 1;
         let items: Vec<Retained<NSMenuItem>> = sections
             .iter()
-            .flat_map(|section| items_of(mtm, section, &self.perform))
+            .flat_map(|section| items_of(mtm, section, self.open_in_app, &self.perform))
             .collect();
         for (offset, item) in (0..).zip(&items) {
             self.menu.insertItem_atIndex(item, first + offset);
@@ -236,12 +275,18 @@ thread_local! {
     static SECTION_MENU: RefCell<Option<SectionMenu>> = const { RefCell::new(None) };
 }
 
-pub fn install(menu: Retained<NSMenu>, anchor: Retained<NSMenuItem>, perform: Rc<dyn Fn(Action)>) {
+pub fn install(
+    menu: Retained<NSMenu>,
+    anchor: Retained<NSMenuItem>,
+    perform: Rc<dyn Fn(Action)>,
+    open_in_app: &'static str,
+) {
     SECTION_MENU.with_borrow_mut(|slot| {
         *slot = Some(SectionMenu {
             menu,
             anchor,
             perform,
+            open_in_app,
             shown: Vec::new(),
             items: Vec::new(),
         });
@@ -262,12 +307,14 @@ pub fn show(sections: Vec<Section>) {
 fn items_of(
     mtm: MainThreadMarker,
     section: &Section,
+    open_in_app: &'static str,
     perform: &Rc<dyn Fn(Action)>,
 ) -> Vec<Retained<NSMenuItem>> {
     let header = Content::Header {
         section: section.id.clone(),
         title: section.title.clone(),
         see_all: section.see_all.clone(),
+        has_panel: menu_bar_section_panel::has_panel(section),
     };
     let rows = section.rows.iter().map(|row| {
         let content = Content::Row {
@@ -284,7 +331,9 @@ fn items_of(
             let content = Content::Empty { text: text.clone() };
             line_item(mtm, text, content, perform)
         });
-    std::iter::once(line_item(mtm, &section.title, header, perform))
+    let header = line_item(mtm, &section.title, header, perform);
+    menu_bar_section_panel::attach(mtm, &header, section, open_in_app, perform);
+    std::iter::once(header)
         .chain(rows)
         .chain(empty)
         .chain(std::iter::once(NSMenuItem::separatorItem(mtm)))
@@ -306,7 +355,7 @@ fn line_item(
     item
 }
 
-fn row_height(row: &Row) -> f64 {
+pub(crate) fn row_height(row: &Row) -> f64 {
     let detail = if row.detail.is_some() {
         DETAIL_GAP + DETAIL_LINE_HEIGHT
     } else {
@@ -315,14 +364,14 @@ fn row_height(row: &Row) -> f64 {
     ROW_PADDING * 2.0 + TITLE_LINE_HEIGHT + detail
 }
 
-fn draw_header(title: &str, see_all: Option<&str>, width: f64, palette: &Palette) {
-    let see_all_left = see_all.map_or(width - CONTENT_INSET + NOTE_GAP, |see_all| {
+fn draw_header(title: &str, see_all: Option<&str>, right: f64, palette: &Palette) {
+    let see_all_left = see_all.map_or(right + NOTE_GAP, |see_all| {
         let text = truncating_text(
             see_all,
             &font_of(HEADER_FONT_SIZE, Weight::Regular),
             &palette.accent(),
         );
-        let left = width - CONTENT_INSET - text.size().width;
+        let left = right - text.size().width;
         draw_in_line(&text, left, text.size().width, 0.0, HEADER_HEIGHT);
         left
     });
@@ -335,7 +384,7 @@ fn draw_header(title: &str, see_all: Option<&str>, width: f64, palette: &Palette
     draw_in_line(&title, CONTENT_INSET, title_width, 0.0, HEADER_HEIGHT);
 }
 
-fn draw_row(row: &Row, width: f64, height: f64, palette: &Palette) {
+pub(crate) fn draw_row(row: &Row, width: f64, height: f64, palette: &Palette) {
     let marker_width = draw_marker(&row.marker, row.is_strong, height, palette);
     let text_left = CONTENT_INSET + marker_width + MARKER_GAP;
     let note_left = row
@@ -561,6 +610,7 @@ mod tests {
             section: "work".into(),
             title: "이번 주 내 업무".into(),
             see_all: None,
+            has_panel: false,
         };
         assert_eq!(
             header.open_request(),
@@ -584,5 +634,16 @@ mod tests {
             text: "남은 업무가 없어요".into(),
         };
         assert_eq!(empty.open_request(), None);
+    }
+
+    #[test]
+    fn a_header_with_a_panel_leaves_opening_to_the_panel() {
+        let header = Content::Header {
+            section: "work".into(),
+            title: "이번 주 내 업무".into(),
+            see_all: Some("모두 보기".into()),
+            has_panel: true,
+        };
+        assert_eq!(header.open_request(), None);
     }
 }
