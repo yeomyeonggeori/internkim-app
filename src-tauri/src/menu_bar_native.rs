@@ -1,8 +1,8 @@
 use crate::{
-    menu_bar::{versions_text, worked_text, Action, Attendance, ClockKind, Version, Wording},
+    menu_bar::{worked_text, Action, Attendance, ClockKind, Version, Wording},
     menu_bar_icon,
     menu_bar_move_row::MoveRow,
-    menu_bar_section_views,
+    menu_bar_section_views, menu_bar_update_check_native,
 };
 use crate::{voice_composer::Ask, voice_composer_native};
 use objc2::{
@@ -12,11 +12,10 @@ use objc2::{
     sel, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
 use objc2_app_kit::{
-    NSAttributedStringNSStringDrawing, NSAutoresizingMaskOptions, NSBezierPath, NSButton, NSColor,
-    NSEvent, NSFont, NSFontAttributeName, NSFontWeightRegular, NSFontWeightSemibold,
+    NSAttributedStringNSStringDrawing, NSAutoresizingMaskOptions, NSBezierPath, NSColor, NSEvent,
+    NSFont, NSFontAttributeName, NSFontWeightRegular, NSFontWeightSemibold,
     NSForegroundColorAttributeName, NSImage, NSImageView, NSMenu, NSMenuDelegate, NSMenuItem,
-    NSPasteboard, NSPasteboardTypeString, NSResponder, NSStatusBar, NSStatusItem, NSTextField,
-    NSVariableStatusItemLength, NSView,
+    NSResponder, NSStatusBar, NSStatusItem, NSTextField, NSVariableStatusItemLength, NSView,
 };
 use objc2_foundation::{
     NSAttributedString, NSData, NSDictionary, NSMutableAttributedString, NSPoint, NSRect,
@@ -30,7 +29,6 @@ use std::{
 
 const APP_ICON: &[u8] = include_bytes!("../icons/menu-bar-header.png");
 const APP_ICON_SIDE: f64 = 36.0;
-const COPY_SYMBOL: &str = "doc.on.doc";
 const SUBMENU_SYMBOL: &str = "chevron.right";
 pub const MENU_WIDTH: f64 = 310.0;
 pub const CONTENT_INSET: f64 = 14.0;
@@ -41,10 +39,10 @@ const SUBMENU_SYMBOL_SIDE: f64 = 12.0;
 const LABEL_GAP: f64 = 12.0;
 const VERSION_ROW_HEIGHT: f64 = 20.0;
 const VERSION_PADDING: f64 = 4.0;
-const COPY_BUTTON_SIDE: f64 = 24.0;
+const STATUS_SIDE: f64 = 24.0;
 const SECONDS_BETWEEN_TICKS: f64 = 1.0;
 
-const MENU_ITEM_HEIGHT: f64 = 22.0;
+pub const MENU_ITEM_HEIGHT: f64 = 22.0;
 const HIGHLIGHT_INSET: f64 = 5.0;
 const HIGHLIGHT_RADIUS: f64 = 5.0;
 
@@ -76,7 +74,6 @@ struct TargetState {
     perform: Rc<dyn Fn(Action)>,
     on_open: Box<dyn Fn()>,
     ticker: RefCell<Option<Retained<NSTimer>>>,
-    versions_text: RefCell<String>,
     clock_in_choices: RefCell<ClockInChoices>,
 }
 
@@ -117,17 +114,6 @@ define_class!(
         fn tick(&self, _timer: &NSTimer) {
             show_worked();
         }
-
-        #[unsafe(method(copyVersions:))]
-        fn copy_versions(&self, sender: &NSButton) {
-            let pasteboard = NSPasteboard::generalPasteboard();
-            pasteboard.clearContents();
-            let text = NSString::from_str(&self.ivars().versions_text.borrow());
-            pasteboard.setString_forType(&text, unsafe { NSPasteboardTypeString });
-            if let Some(menu) = sender.enclosingMenuItem().and_then(|item| unsafe { item.menu() }) {
-                menu.cancelTracking();
-            }
-        }
     }
 
     unsafe impl NSObjectProtocol for Target {}
@@ -136,6 +122,7 @@ define_class!(
         #[unsafe(method(menuWillOpen:))]
         fn menu_will_open(&self, _menu: &NSMenu) {
             (self.ivars().on_open)();
+            menu_bar_update_check_native::clear_finding();
             voice_composer_native::appear_with_menu();
             show_worked();
             self.start_ticking();
@@ -211,7 +198,6 @@ pub fn install(
             perform: perform.clone(),
             on_open: Box::new(on_open),
             ticker: RefCell::new(None),
-            versions_text: RefCell::new(versions_text(&versions)),
             clock_in_choices: RefCell::new(ClockInChoices {
                 location_ids: Vec::new(),
                 asks_first: false,
@@ -236,7 +222,7 @@ pub fn install(
     let move_row = MoveRow::new(mtm, wording.move_location, perform.clone());
     let clock_separator = NSMenuItem::separatorItem(mtm);
     let versions_item = NSMenuItem::new(mtm);
-    versions_item.setView(Some(&versions_view(mtm, &target, wording, &versions)));
+    versions_item.setView(Some(&versions_view(mtm, &versions)));
     let menu = NSMenu::new(mtm);
     menu.setAutoenablesItems(false);
     menu.setDelegate(Some(ProtocolObject::from_ref(&*target)));
@@ -248,13 +234,19 @@ pub fn install(
     menu.addItem(&clock_separator);
     menu.addItem(&versions_item);
     menu.addItem(&NSMenuItem::separatorItem(mtm));
-    menu.addItem(&action_item(
+    let update_check = action_item(
         mtm,
         &target,
         wording.check_for_updates,
         Action::CheckForUpdates,
         "",
-    ));
+    );
+    update_check.setView(Some(&menu_bar_update_check_native::update_check_view(
+        mtm,
+        wording.check_for_updates,
+        perform.clone(),
+    )));
+    menu.addItem(&update_check);
     menu.addItem(&action_item(
         mtm,
         &target,
@@ -306,8 +298,7 @@ pub fn show_versions(versions: Vec<Version>) {
         let Some(menu_bar) = slot else {
             return;
         };
-        *menu_bar.target.ivars().versions_text.borrow_mut() = versions_text(&versions);
-        let view = versions_view(mtm, &menu_bar.target, menu_bar.wording, &versions);
+        let view = versions_view(mtm, &versions);
         menu_bar.versions.setView(Some(&view));
     });
 }
@@ -740,12 +731,7 @@ fn action_item(
     item
 }
 
-fn versions_view(
-    mtm: MainThreadMarker,
-    target: &Target,
-    wording: Wording,
-    versions: &[Version],
-) -> Retained<NSView> {
+fn versions_view(mtm: MainThreadMarker, versions: &[Version]) -> Retained<NSView> {
     let rows = versions.len() as f64;
     let height = rows * VERSION_ROW_HEIGHT + VERSION_PADDING * 2.0;
     let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(MENU_WIDTH, height));
@@ -756,7 +742,7 @@ fn versions_view(
         .map(|version| label_of(mtm, version.label))
         .collect();
     let value_x = CONTENT_INSET + widest(&labels) + LABEL_GAP;
-    let value_width = MENU_WIDTH - value_x - COPY_BUTTON_SIDE - CONTENT_INSET;
+    let value_width = MENU_WIDTH - value_x - STATUS_SIDE - CONTENT_INSET;
     for (index, (version, label)) in versions.iter().zip(&labels).enumerate() {
         let row_from_bottom = rows - 1.0 - index as f64;
         let y = VERSION_PADDING + row_from_bottom * VERSION_ROW_HEIGHT;
@@ -766,9 +752,7 @@ fn versions_view(
         place(&value, value_x, y, value_width);
         view.addSubview(&value);
     }
-    if let Some(button) = copy_button(mtm, target, wording, height) {
-        view.addSubview(&button);
-    }
+    menu_bar_update_check_native::place_status_in(mtm, &view, height);
     view
 }
 
@@ -791,38 +775,6 @@ fn place(label: &NSTextField, x: f64, y: f64, width: f64) {
         NSPoint::new(x, y),
         NSSize::new(width, VERSION_ROW_HEIGHT - 2.0),
     ));
-}
-
-fn copy_button(
-    mtm: MainThreadMarker,
-    target: &Target,
-    wording: Wording,
-    row_height: f64,
-) -> Option<Retained<NSButton>> {
-    let description = NSString::from_str(wording.copy);
-    let symbol = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-        &NSString::from_str(COPY_SYMBOL),
-        Some(&description),
-    )?;
-    let button = unsafe {
-        NSButton::buttonWithImage_target_action(
-            &symbol,
-            Some(target),
-            Some(sel!(copyVersions:)),
-            mtm,
-        )
-    };
-    button.setBordered(false);
-    button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
-    button.setToolTip(Some(&description));
-    let x = MENU_WIDTH - CONTENT_INSET - COPY_BUTTON_SIDE;
-    let y = (row_height - COPY_BUTTON_SIDE) / 2.0;
-    button.setFrame(NSRect::new(
-        NSPoint::new(x, y),
-        NSSize::new(COPY_BUTTON_SIDE, COPY_BUTTON_SIDE),
-    ));
-    button.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinXMargin);
-    Some(button)
 }
 
 fn image_of(bytes: &[u8], side: f64) -> Option<Retained<NSImage>> {
