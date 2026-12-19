@@ -840,7 +840,7 @@ fn place(label: &NSTextField, x: f64, y: f64, width: f64) {
     ));
 }
 
-fn image_of(bytes: &[u8], side: f64) -> Option<Retained<NSImage>> {
+pub(crate) fn image_of(bytes: &[u8], side: f64) -> Option<Retained<NSImage>> {
     let image = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(bytes))?;
     image.setSize(NSSize::new(side, side));
     Some(image)

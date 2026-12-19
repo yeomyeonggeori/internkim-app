@@ -11,18 +11,10 @@ const HAND_OVER: &str = "hand_over";
 const LET_GO: &str = "let_go";
 const TAKE_BACK: &str = "take_back";
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct WindowBounds {
-    pub left: f64,
-    pub top: f64,
-    pub width: f64,
-    pub height: f64,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HeldHandoff {
     pub handoff_id: String,
-    pub window: Option<WindowBounds>,
+    pub process_id: Option<i32>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -63,7 +55,9 @@ fn held_in(work: &Value, answer: &Value) -> Option<HeldHandoff> {
         .filter(|id| !id.is_empty())?;
     Some(HeldHandoff {
         handoff_id: handoff_id.to_string(),
-        window: serde_json::from_value(page["window"].clone()).ok(),
+        process_id: page["processID"]
+            .as_i64()
+            .and_then(|id| i32::try_from(id).ok()),
     })
 }
 
@@ -77,19 +71,14 @@ mod tests {
     }
 
     #[test]
-    fn a_window_handed_over_is_held_where_chrome_put_it() {
-        let answer = json!({ "page": { "url": "https://portal.example.com/login", "windowed": true, "window": { "left": 40, "top": 60, "width": 1200, "height": 800 } } });
+    fn a_window_handed_over_is_held_in_the_chrome_that_shows_it() {
+        let answer = json!({ "page": { "url": "https://portal.example.com/login", "windowed": true, "processID": 4242 } });
 
         assert_eq!(
             signal_of(&handed_over("handoff-1"), &answer),
             Some(Signal::Held(HeldHandoff {
                 handoff_id: "handoff-1".to_string(),
-                window: Some(WindowBounds {
-                    left: 40.0,
-                    top: 60.0,
-                    width: 1200.0,
-                    height: 800.0
-                }),
+                process_id: Some(4242),
             }))
         );
     }
