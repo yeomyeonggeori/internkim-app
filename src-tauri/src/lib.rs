@@ -3,6 +3,10 @@ mod app_update_menu;
 #[cfg(target_os = "macos")]
 mod composer_button;
 #[cfg(target_os = "macos")]
+mod handoff_bar;
+#[cfg(target_os = "macos")]
+mod handoff_bar_native;
+#[cfg(target_os = "macos")]
 mod language;
 #[cfg(target_os = "macos")]
 mod launch_at_login;
@@ -54,6 +58,8 @@ pub fn run() {
             window_background::paint_every_window(app)?;
             #[cfg(target_os = "macos")]
             menu_bar::install(app)?;
+            #[cfg(target_os = "macos")]
+            handoff_bar::install(app);
             #[cfg(target_os = "macos")]
             launch_at_login::start(app);
             Ok(())
