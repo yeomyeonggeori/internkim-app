@@ -1,6 +1,7 @@
 mod capabilities;
 mod commands;
 mod consent;
+mod handoff;
 #[cfg(target_os = "macos")]
 mod macos_helper;
 mod needed_work;
@@ -25,6 +26,8 @@ use tauri::{
     AppHandle, Emitter, Manager, RunEvent, Runtime, State, WebviewWindow,
 };
 use visible_cursor::VisibleCursor;
+
+pub use handoff::{HeldHandoff, WindowBounds, HELD_EVENT, RELEASED_EVENT};
 
 pub const CHANGED_EVENT: &str = "desktop-control://changed";
 const RUN_LIMIT: Duration = Duration::from_secs(110);
@@ -156,13 +159,18 @@ async fn run(
 }
 
 #[tauri::command]
-async fn answer(
+async fn answer<R: Runtime>(
+    app: AppHandle<R>,
     control: State<'_, DesktopControl>,
     needs: String,
     work: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     let is_allowed = control.consent().is_allowed;
-    needed_work::answer(is_allowed, control.station.as_ref(), &needs, &work).await
+    let answered = needed_work::answer(is_allowed, control.station.as_ref(), &needs, &work).await;
+    if let Ok(answer) = &answered {
+        handoff::tell(&app, &work, answer);
+    }
+    answered
 }
 
 #[tauri::command]

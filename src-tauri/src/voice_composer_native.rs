@@ -358,7 +358,7 @@ pub fn install(
     COMPOSER.with_borrow_mut(|slot| *slot = Some(composer));
 }
 
-fn frosted_surface(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSVisualEffectView> {
+pub(crate) fn frosted_surface(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSVisualEffectView> {
     let surface = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), frame);
     surface.setMaterial(NSVisualEffectMaterial::HUDWindow);
     surface.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
