@@ -27,7 +27,7 @@ use tauri::{
 };
 use visible_cursor::VisibleCursor;
 
-pub use handoff::{HeldHandoff, WindowBounds, HELD_EVENT, RELEASED_EVENT};
+pub use handoff::{HeldHandoff, HELD_EVENT, RELEASED_EVENT};
 
 pub const CHANGED_EVENT: &str = "desktop-control://changed";
 const RUN_LIMIT: Duration = Duration::from_secs(110);
