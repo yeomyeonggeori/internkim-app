@@ -2,7 +2,6 @@ use crate::handoff_bar::{
     front_window_of, origin_over, ListedWindow, Outcome, WindowBounds, Wording, HEIGHT,
 };
 use crate::menu_bar_native::image_of;
-use crate::voice_composer_native::frosted_surface;
 use objc2::{
     define_class, msg_send,
     rc::Retained,
@@ -13,7 +12,8 @@ use objc2_app_kit::{
     NSAttributedStringNSStringDrawing, NSBackingStoreType, NSBezierPath, NSColor, NSEvent,
     NSFloatingWindowLevel, NSFont, NSFontAttributeName, NSFontWeightMedium,
     NSForegroundColorAttributeName, NSImageView, NSPanel, NSResponder, NSScreen, NSTextField,
-    NSView, NSVisualEffectView, NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
+    NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
+    NSVisualEffectView, NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{
     NSArray, NSAttributedString, NSDictionary, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes,
@@ -422,4 +422,17 @@ fn is_inside(point: NSPoint, bounds: NSRect) -> bool {
         && point.y >= bounds.origin.y
         && point.x <= bounds.origin.x + bounds.size.width
         && point.y <= bounds.origin.y + bounds.size.height
+}
+
+fn frosted_surface(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSVisualEffectView> {
+    let surface = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), frame);
+    surface.setMaterial(NSVisualEffectMaterial::HUDWindow);
+    surface.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+    surface.setState(NSVisualEffectState::Active);
+    surface.setWantsLayer(true);
+    if let Some(layer) = surface.layer() {
+        layer.setCornerRadius(frame.size.height / 2.0);
+        layer.setMasksToBounds(true);
+    }
+    surface
 }

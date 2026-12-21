@@ -1,8 +1,6 @@
 #[cfg(target_os = "macos")]
 mod app_update_menu;
 #[cfg(target_os = "macos")]
-mod composer_button;
-#[cfg(target_os = "macos")]
 mod handoff_bar;
 #[cfg(target_os = "macos")]
 mod handoff_bar_native;
@@ -30,15 +28,7 @@ mod menu_bar_sections;
 mod menu_bar_update_check;
 #[cfg(target_os = "macos")]
 mod menu_bar_update_check_native;
-#[cfg(target_os = "macos")]
-mod motion;
 mod startup_url;
-#[cfg(target_os = "macos")]
-mod voice_composer;
-#[cfg(target_os = "macos")]
-mod voice_composer_native;
-#[cfg(target_os = "macos")]
-mod voice_recorder;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 mod web_view_recovery;
 #[cfg(desktop)]
