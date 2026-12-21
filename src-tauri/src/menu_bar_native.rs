@@ -230,7 +230,7 @@ pub fn install(
     let clock_out_view = ClockOutView::new(mtm, wording.clock_out, target.clone());
     let clock_out = titled_item(mtm, wording.clock_out);
     clock_out.setView(Some(&clock_out_view));
-    let move_row = MoveRow::new(mtm, wording.work_location, perform.clone());
+    let move_row = MoveRow::new(mtm, wording.change_location, perform.clone());
     let clock_separator = NSMenuItem::separatorItem(mtm);
     let versions_item = NSMenuItem::new(mtm);
     versions_item.setView(Some(&versions_view(mtm, &target, wording, &versions)));
