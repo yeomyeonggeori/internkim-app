@@ -3,11 +3,6 @@ use crate::{
     language::Language,
     macos_window_lifecycle::show_main_window,
     menu_bar_icon, menu_bar_native, menu_bar_sections, menu_bar_update_check, startup_url,
-    voice_composer::{
-        ask_report_in, AnswerPlace, Ask, ComposerWording, ASK_EVENT, ASK_STATE_EVENT,
-        OPEN_ANSWER_EVENT,
-    },
-    voice_composer_native,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{App, AppHandle, Emitter, Listener, Manager, Runtime};
@@ -56,7 +51,6 @@ pub struct Wording {
     pub settings: &'static str,
     pub quit: &'static str,
     pub copy: &'static str,
-    pub composer: ComposerWording,
 }
 
 impl Wording {
@@ -80,16 +74,6 @@ impl Wording {
                 settings: "설정…",
                 quit: "Intern Kim 종료",
                 copy: "복사",
-                composer: ComposerWording {
-                    placeholder: "김인턴에게 물어보기",
-                    transcribing: "받아쓰는 중",
-                    retry: "다시",
-                    not_heard: "못 알아들었어요",
-                    not_sent: "보내지 못했어요",
-                    no_answer: "답이 오지 않았어요",
-                    page_silent: "앱이 응답하지 않아요",
-                    no_microphone: "마이크를 쓸 수 없어요",
-                },
             },
             Language::En => Self {
                 name: "Intern Kim",
@@ -109,16 +93,6 @@ impl Wording {
                 settings: "Settings…",
                 quit: "Quit Intern Kim",
                 copy: "Copy",
-                composer: ComposerWording {
-                    placeholder: "Ask Intern Kim",
-                    transcribing: "Transcribing",
-                    retry: "Retry",
-                    not_heard: "Couldn't hear that",
-                    not_sent: "Couldn't send",
-                    no_answer: "No answer came",
-                    page_silent: "The app didn't respond",
-                    no_microphone: "Can't use the microphone",
-                },
             },
         }
     }
@@ -160,10 +134,6 @@ pub struct Attendance {
 struct PageState {
     host_version: Option<String>,
     attendance: Option<Attendance>,
-    #[serde(default)]
-    speech_readiness: Option<f64>,
-    #[serde(default)]
-    takes_asks: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -179,23 +149,18 @@ pub fn install<R: Runtime>(app: &App<R>) -> tauri::Result<()> {
     let is_allowed = tauri_plugin_desktop_control::is_allowed(app.handle());
     let handle = app.handle().clone();
     let asking = app.handle().clone();
-    let asking_the_agent = app.handle().clone();
-    let opening_the_answer = app.handle().clone();
     menu_bar_native::install(
         wording,
         versions_of(&app_version, None),
         is_allowed,
         move |action| perform(&handle, action),
         move || ask_the_page_for_its_state(&asking),
-        move |ask| hand_the_page(&asking_the_agent, ask),
-        move |answer| open_the_answer(&opening_the_answer, answer),
     );
     follow_desktop_control(app);
     follow_the_page(app, app_version);
     menu_bar_sections::follow_the_page(app);
     menu_bar_icon::follow_the_page(app);
     menu_bar_update_check::follow_the_page(app);
-    follow_the_answer(app);
     Ok(())
 }
 
@@ -221,46 +186,14 @@ fn follow_the_page<R: Runtime>(app: &App<R>, app_version: String) {
         };
         let versions = versions_of(&app_version, state.host_version);
         let attendance = state.attendance;
-        let speech_readiness = state.speech_readiness;
-        let takes_asks = state.takes_asks;
         let shown = handle.run_on_main_thread(move || {
             menu_bar_native::show_versions(versions);
             menu_bar_native::show_attendance(attendance);
-            voice_composer_native::show_page(takes_asks, speech_readiness);
         });
         if let Err(error) = shown {
             eprintln!("the menu bar kept an old page state: {error}");
         }
     });
-}
-
-fn follow_the_answer<R: Runtime>(app: &App<R>) {
-    let handle = app.handle().clone();
-    app.listen_any(ASK_STATE_EVENT, move |event| {
-        let Some(report) = ask_report_in(event.payload()) else {
-            return eprintln!(
-                "the page sent an answer state the app cannot read: {}",
-                event.payload()
-            );
-        };
-        let shown = handle.run_on_main_thread(move || voice_composer_native::show_report(report));
-        if let Err(error) = shown {
-            eprintln!("the voice composer kept an old answer state: {error}");
-        }
-    });
-}
-
-fn open_the_answer<R: Runtime>(app: &AppHandle<R>, answer: AnswerPlace) {
-    show_main_window(app);
-    if let Err(error) = app.emit_to(MAIN_WINDOW_LABEL, OPEN_ANSWER_EVENT, answer) {
-        eprintln!("the page was not asked to open the answer: {error}");
-    }
-}
-
-fn hand_the_page<R: Runtime>(app: &AppHandle<R>, ask: Ask) {
-    if let Err(error) = app.emit_to(MAIN_WINDOW_LABEL, ASK_EVENT, ask) {
-        eprintln!("the page was not handed what was asked: {error}");
-    }
 }
 
 fn ask_the_page_for_its_state<R: Runtime>(app: &AppHandle<R>) {
@@ -419,17 +352,6 @@ mod tests {
     }
 
     #[test]
-    fn only_a_page_that_says_so_takes_asks() {
-        let older_page = page_state_in(r#"{"hostVersion":null,"attendance":null}"#).unwrap();
-        assert!(!older_page.takes_asks);
-        let page = page_state_in(
-            r#"{"hostVersion":null,"attendance":null,"speechReadiness":null,"takesAsks":true}"#,
-        )
-        .unwrap();
-        assert!(page.takes_asks);
-    }
-
-    #[test]
     fn a_page_that_knows_nothing_yet_hides_the_host_and_the_clock() {
         let state = page_state_in(r#"{"hostVersion":"  ","attendance":null}"#).unwrap();
         assert_eq!(
@@ -437,8 +359,6 @@ mod tests {
             PageState {
                 host_version: None,
                 attendance: None,
-                speech_readiness: None,
-                takes_asks: false
             }
         );
         assert!(page_state_in(
