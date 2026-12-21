@@ -1,25 +1,12 @@
-use crate::{language::Language, macos_window_lifecycle::show_main_window};
-use std::{
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
-    thread::{self, JoinHandle},
-    time::Duration,
-};
+use crate::menu_bar_update_check;
 use tauri::{
     menu::{Menu, MenuEvent, MenuItem, MenuItemKind},
-    AppHandle, Emitter, Listener, Manager, Runtime,
+    AppHandle, Runtime,
 };
-use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
-pub const CHECK_REQUESTED_EVENT: &str = "app-update://check-requested";
-pub const CHECK_HEARD_EVENT: &str = "app-update://check-heard";
 const CHECK_FOR_UPDATES_ITEM_ID: &str = "check-for-updates";
 const CHECK_FOR_UPDATES_LABEL: &str = "Check for Updates…";
 const POSITION_AFTER_ABOUT: usize = 1;
-const MAIN_WINDOW_LABEL: &str = "main";
-const ANSWER_WAIT: Duration = Duration::from_secs(3);
 
 pub fn default_menu_with_update_check<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let menu = Menu::default(app)?;
@@ -38,98 +25,19 @@ pub fn default_menu_with_update_check<R: Runtime>(app: &AppHandle<R>) -> tauri::
 }
 
 pub fn check_for_updates_on_click<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
-    answer_click(app, &event, ANSWER_WAIT, tell_the_page_did_not_answer);
-}
-
-fn answer_click<R: Runtime>(
-    app: &AppHandle<R>,
-    event: &MenuEvent,
-    wait: Duration,
-    when_unanswered: impl FnOnce(&AppHandle<R>) + Send + 'static,
-) -> Option<JoinHandle<()>> {
-    if event.id() != CHECK_FOR_UPDATES_ITEM_ID {
-        return None;
+    if is_update_check(&event) {
+        menu_bar_update_check::start(app);
     }
-    Some(check_for_updates_within(app, wait, when_unanswered))
 }
 
-pub fn check_for_updates<R: Runtime>(app: &AppHandle<R>) {
-    check_for_updates_within(app, ANSWER_WAIT, tell_the_page_did_not_answer);
-}
-
-fn check_for_updates_within<R: Runtime>(
-    app: &AppHandle<R>,
-    wait: Duration,
-    when_unanswered: impl FnOnce(&AppHandle<R>) + Send + 'static,
-) -> JoinHandle<()> {
-    show_main_window(app);
-    ask_the_page_to_check(app, wait, when_unanswered)
-}
-
-fn ask_the_page_to_check<R: Runtime>(
-    app: &AppHandle<R>,
-    wait: Duration,
-    when_unanswered: impl FnOnce(&AppHandle<R>) + Send + 'static,
-) -> JoinHandle<()> {
-    let heard = Arc::new(AtomicBool::new(false));
-    let heard_by_listener = Arc::clone(&heard);
-    let listener = app.once_any(CHECK_HEARD_EVENT, move |_| {
-        heard_by_listener.store(true, Ordering::SeqCst)
-    });
-    if let Err(error) = app.emit_to(MAIN_WINDOW_LABEL, CHECK_REQUESTED_EVENT, ()) {
-        eprintln!("the page was not asked to check for updates: {error}");
-    }
-    let app = app.clone();
-    thread::spawn(move || {
-        thread::sleep(wait);
-        app.unlisten(listener);
-        if !heard.load(Ordering::SeqCst) {
-            when_unanswered(&app);
-        }
-    })
-}
-
-fn tell_the_page_did_not_answer<R: Runtime>(app: &AppHandle<R>) {
-    let wording = Wording::of(Language::of_this_computer());
-    let dialog = app
-        .dialog()
-        .message(wording.message)
-        .title(wording.title)
-        .kind(MessageDialogKind::Warning);
-    let dialog = match app.get_webview_window(MAIN_WINDOW_LABEL) {
-        Some(window) => dialog.parent(&window),
-        None => dialog,
-    };
-    dialog.show(|_| {});
-}
-
-struct Wording {
-    title: &'static str,
-    message: &'static str,
-}
-
-impl Wording {
-    fn of(language: Language) -> Self {
-        match language {
-            Language::Ko => Self {
-                title: "업데이트를 확인하지 못했습니다",
-                message: "Intern Kim 화면이 응답하지 않았습니다. 인터넷 연결을 확인하고, 화면이 열린 뒤 다시 시도해 주세요.",
-            },
-            Language::En => Self {
-                title: "Could not check for updates",
-                message: "The Intern Kim page did not respond. Check the internet connection, and try again once the page has loaded.",
-            },
-        }
-    }
+fn is_update_check(event: &MenuEvent) -> bool {
+    event.id() == CHECK_FOR_UPDATES_ITEM_ID
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::mpsc;
-    use tauri::{menu::MenuId, test::mock_app, App};
-
-    const SHORT_WAIT: Duration = Duration::from_millis(200);
+    use tauri::menu::MenuId;
 
     fn click_on(item: &str) -> MenuEvent {
         MenuEvent {
@@ -137,70 +45,9 @@ mod tests {
         }
     }
 
-    fn page_that_answers<R: Runtime>(app: &App<R>) {
-        let handle = app.handle().clone();
-        app.listen_any(CHECK_REQUESTED_EVENT, move |_| {
-            handle.emit(CHECK_HEARD_EVENT, ()).unwrap();
-        });
-    }
-
-    fn requests_heard_by_the_page<R: Runtime>(app: &App<R>) -> mpsc::Receiver<()> {
-        let (heard, requests) = mpsc::channel();
-        app.listen_any(CHECK_REQUESTED_EVENT, move |_| heard.send(()).unwrap());
-        requests
-    }
-
-    fn click_and_report_notice<R: Runtime>(app: &App<R>, item: &str) -> Option<bool> {
-        let (noticed, notices) = mpsc::channel();
-        let asking = answer_click(app.handle(), &click_on(item), SHORT_WAIT, move |_| {
-            noticed.send(()).unwrap()
-        })?;
-        asking.join().unwrap();
-        Some(notices.try_recv().is_ok())
-    }
-
     #[test]
-    fn another_menu_item_asks_the_page_nothing() {
-        let app = mock_app();
-        let requests = requests_heard_by_the_page(&app);
-        assert_eq!(click_and_report_notice(&app, "quit"), None);
-        assert!(requests.try_recv().is_err());
-    }
-
-    #[test]
-    fn checking_for_updates_asks_the_page_and_says_nothing_more_when_it_answers() {
-        let app = mock_app();
-        let requests = requests_heard_by_the_page(&app);
-        page_that_answers(&app);
-        assert_eq!(
-            click_and_report_notice(&app, CHECK_FOR_UPDATES_ITEM_ID),
-            Some(false)
-        );
-        assert!(requests.try_recv().is_ok());
-    }
-
-    #[test]
-    fn a_page_that_does_not_answer_leaves_the_app_to_say_so() {
-        let app = mock_app();
-        let requests = requests_heard_by_the_page(&app);
-        assert_eq!(
-            click_and_report_notice(&app, CHECK_FOR_UPDATES_ITEM_ID),
-            Some(true)
-        );
-        assert!(requests.try_recv().is_ok());
-    }
-
-    #[test]
-    fn an_answer_to_an_earlier_click_does_not_count_for_a_later_one() {
-        let app = mock_app();
-        assert_eq!(
-            click_and_report_notice(&app, CHECK_FOR_UPDATES_ITEM_ID),
-            Some(true)
-        );
-        app.handle().emit(CHECK_HEARD_EVENT, ()).unwrap();
-        assert_eq!(
-            click_and_report_notice(&app, CHECK_FOR_UPDATES_ITEM_ID),
-            Some(true)
-        );
+    fn only_the_update_item_checks_for_updates() {
+        assert!(is_update_check(&click_on(CHECK_FOR_UPDATES_ITEM_ID)));
+        assert!(!is_update_check(&click_on("quit")));
     }
 }

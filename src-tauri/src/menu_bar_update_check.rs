@@ -1,7 +1,6 @@
-use crate::{
-    app_update_menu, language::Language, macos_window_lifecycle::show_main_window,
-    menu_bar::Wording, menu_bar_update_check_native,
-};
+use crate::{language::Language, menu_bar::Wording, menu_bar_native};
+use objc2::MainThreadMarker;
+use objc2_app_kit::NSApplication;
 use serde::Deserialize;
 use std::{
     sync::{Mutex, MutexGuard, PoisonError},
@@ -9,15 +8,19 @@ use std::{
     time::Duration,
 };
 use tauri::{App, AppHandle, Emitter, Listener, Runtime};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 pub const CHECK_REQUESTED_EVENT: &str = "menu-bar://update-check-requested";
 pub const CHECK_EVENT: &str = "menu-bar://update-check";
+pub const INSTALL_REQUESTED_EVENT: &str = "menu-bar://update-install-requested";
+pub const INSTALL_EVENT: &str = "menu-bar://update-install";
 const MAIN_WINDOW_LABEL: &str = "main";
-const ANSWER_WAIT: Duration = Duration::from_secs(10);
+const CHECK_WAIT: Duration = Duration::from_secs(10);
+const INSTALL_WAIT: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Outcome {
+enum CheckOutcome {
     Current,
     Available,
     Unreachable,
@@ -26,109 +29,81 @@ enum Outcome {
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
-struct Answer {
-    outcome: Outcome,
+struct CheckAnswer {
+    outcome: CheckOutcome,
+    version: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum InstallOutcome {
+    Installed,
+    Failed,
+}
+
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+struct InstallAnswer {
+    outcome: InstallOutcome,
     version: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Finding {
-    Current,
-    Unreachable,
-    NewVersion(Option<String>),
-    Ready(String),
+enum Dialog {
+    UpToDate,
+    CouldNotCheck,
+    Offer(String),
+    AlreadyDownloading,
+    Restart(String),
+    InstallFailed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FollowUp {
-    Nothing,
-    Install,
-    ShowWindow,
-}
-
-impl Finding {
-    fn text(&self, wording: Wording) -> Option<String> {
-        match self {
-            Finding::Current => Some(wording.up_to_date.to_string()),
-            Finding::Unreachable => Some(wording.could_not_check.to_string()),
-            Finding::NewVersion(Some(version)) => {
-                Some(format!("{} {version}", wording.new_version))
-            }
-            Finding::NewVersion(None) => None,
-            Finding::Ready(version) => Some(format!("{version} {}", wording.installed)),
-        }
-    }
-
-    fn follow_up(&self) -> FollowUp {
-        match self {
-            Finding::NewVersion(_) => FollowUp::Install,
-            Finding::Ready(_) => FollowUp::ShowWindow,
-            Finding::Current | Finding::Unreachable => FollowUp::Nothing,
-        }
-    }
+enum Stage {
+    Idle,
+    Checking(u64),
+    Installing(u64),
 }
 
 #[derive(Debug)]
 struct UpdateCheck {
-    checking: Option<u64>,
+    stage: Stage,
     attempts: u64,
 }
 
 impl UpdateCheck {
     const fn idle() -> Self {
         Self {
-            checking: None,
+            stage: Stage::Idle,
             attempts: 0,
         }
     }
 
-    fn begin(&mut self) -> Option<u64> {
-        if self.checking.is_some() {
+    fn begin(&mut self, stage_of: fn(u64) -> Stage) -> Option<u64> {
+        if self.stage != Stage::Idle {
             return None;
         }
         self.attempts += 1;
-        self.checking = Some(self.attempts);
-        self.checking
+        self.stage = stage_of(self.attempts);
+        Some(self.attempts)
     }
 
-    fn settle(&mut self) -> Option<u64> {
-        self.checking.take()
+    fn settle(&mut self, is_awaited: fn(Stage) -> bool) -> bool {
+        if !is_awaited(self.stage) {
+            return false;
+        }
+        self.stage = Stage::Idle;
+        true
     }
 
     fn time_out(&mut self, attempt: u64) -> bool {
-        if self.checking != Some(attempt) {
-            return false;
+        let is_this_attempt = matches!(
+            self.stage,
+            Stage::Checking(waiting) | Stage::Installing(waiting) if waiting == attempt
+        );
+        if is_this_attempt {
+            self.stage = Stage::Idle;
         }
-        self.checking = None;
-        true
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ShownAttempt {
-    checking: Option<u64>,
-}
-
-impl ShownAttempt {
-    pub const fn idle() -> Self {
-        Self { checking: None }
-    }
-
-    pub fn is_checking(self) -> bool {
-        self.checking.is_some()
-    }
-
-    pub fn checking(attempt: u64) -> Self {
-        Self {
-            checking: Some(attempt),
-        }
-    }
-
-    pub fn found(self, attempt: u64) -> Option<Self> {
-        if self.checking != Some(attempt) {
-            return None;
-        }
-        Some(Self::idle())
+        is_this_attempt
     }
 }
 
@@ -138,75 +113,286 @@ fn update_check() -> MutexGuard<'static, UpdateCheck> {
     UPDATE_CHECK.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub fn start<R: Runtime>(app: &AppHandle<R>) {
-    let Some(attempt) = update_check().begin() else {
-        return;
-    };
-    let shown =
-        app.run_on_main_thread(move || menu_bar_update_check_native::show_checking(attempt));
-    if let Err(error) = shown {
-        eprintln!("the menu bar did not show that it is checking for updates: {error}");
-    }
-    if let Err(error) = app.emit_to(MAIN_WINDOW_LABEL, CHECK_REQUESTED_EVENT, ()) {
-        eprintln!("the page was not asked to check for updates from the menu bar: {error}");
-    }
-    let app = app.clone();
-    thread::spawn(move || {
-        thread::sleep(ANSWER_WAIT);
-        if update_check().time_out(attempt) {
-            show_finding(&app, attempt, Finding::Unreachable);
+#[derive(Clone, Copy)]
+struct UpdateWording {
+    checking: &'static str,
+    downloading: &'static str,
+    up_to_date: &'static str,
+    up_to_date_detail: &'static str,
+    could_not_check: &'static str,
+    could_not_check_detail: &'static str,
+    offer: &'static str,
+    offer_detail: &'static str,
+    update: &'static str,
+    already_downloading: &'static str,
+    already_downloading_detail: &'static str,
+    restart_title: &'static str,
+    restart_detail: &'static str,
+    restart: &'static str,
+    install_failed: &'static str,
+    install_failed_detail: &'static str,
+    later: &'static str,
+    acknowledge: &'static str,
+}
+
+impl UpdateWording {
+    fn of(language: Language) -> Self {
+        match language {
+            Language::Ko => Self {
+                checking: "업데이트 확인 중…",
+                downloading: "업데이트 받는 중…",
+                up_to_date: "최신 버전이에요",
+                up_to_date_detail: "지금 쓰는 {current} 버전이 가장 최신이에요.",
+                could_not_check: "업데이트를 확인하지 못했어요",
+                could_not_check_detail: "인터넷 연결을 확인한 뒤 다시 시도해 주세요.",
+                offer: "새 버전이 나왔어요",
+                offer_detail: "{new} 버전을 설치할 수 있어요. 지금은 {current} 버전을 쓰고 있어요.",
+                update: "업데이트",
+                already_downloading: "업데이트를 받고 있어요",
+                already_downloading_detail: "다 받으면 다시 시작하라고 알려 드릴게요.",
+                restart_title: "업데이트를 설치했어요",
+                restart_detail: "다시 시작하면 {new} 버전이 적용돼요.",
+                restart: "다시 시작",
+                install_failed: "업데이트하지 못했어요",
+                install_failed_detail: "잠시 후 다시 시도해 주세요.",
+                later: "나중에",
+                acknowledge: "확인",
+            },
+            Language::En => Self {
+                checking: "Checking for Updates…",
+                downloading: "Downloading Update…",
+                up_to_date: "You're up to date",
+                up_to_date_detail: "Intern Kim {current} is the newest version.",
+                could_not_check: "Couldn't check for updates",
+                could_not_check_detail: "Check your internet connection and try again.",
+                offer: "A new version is available",
+                offer_detail: "Intern Kim {new} is ready to install. You have {current}.",
+                update: "Update",
+                already_downloading: "Downloading the update",
+                already_downloading_detail: "You'll be asked to restart when it's ready.",
+                restart_title: "Update installed",
+                restart_detail: "Restart Intern Kim to use {new}.",
+                restart: "Restart",
+                install_failed: "Couldn't install the update",
+                install_failed_detail: "Try again in a moment.",
+                later: "Later",
+                acknowledge: "OK",
+            },
         }
-    });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Message {
+    title: String,
+    detail: String,
+    confirm: &'static str,
+    decline: Option<&'static str>,
+}
+
+impl Message {
+    fn of(dialog: &Dialog, current: &str, wording: UpdateWording) -> Self {
+        let filled = |template: &str, new: &str| {
+            template.replace("{current}", current).replace("{new}", new)
+        };
+        let told = |title: &str, detail: String| Self {
+            title: title.to_string(),
+            detail,
+            confirm: wording.acknowledge,
+            decline: None,
+        };
+        let asked = |title: &str, detail: String, confirm| Self {
+            title: title.to_string(),
+            detail,
+            confirm,
+            decline: Some(wording.later),
+        };
+        match dialog {
+            Dialog::UpToDate => told(wording.up_to_date, filled(wording.up_to_date_detail, "")),
+            Dialog::CouldNotCheck => told(
+                wording.could_not_check,
+                wording.could_not_check_detail.to_string(),
+            ),
+            Dialog::Offer(new) => asked(
+                wording.offer,
+                filled(wording.offer_detail, new),
+                wording.update,
+            ),
+            Dialog::AlreadyDownloading => told(
+                wording.already_downloading,
+                wording.already_downloading_detail.to_string(),
+            ),
+            Dialog::Restart(new) => asked(
+                wording.restart_title,
+                filled(wording.restart_detail, new),
+                wording.restart,
+            ),
+            Dialog::InstallFailed => told(
+                wording.install_failed,
+                wording.install_failed_detail.to_string(),
+            ),
+        }
+    }
+}
+
+pub fn start<R: Runtime>(app: &AppHandle<R>) {
+    let Some(attempt) = update_check().begin(Stage::Checking) else {
+        return bring_to_front(app);
+    };
+    show_busy(app, |wording| wording.checking);
+    if let Err(error) = app.emit_to(MAIN_WINDOW_LABEL, CHECK_REQUESTED_EVENT, ()) {
+        eprintln!("the page was not asked to check for updates: {error}");
+    }
+    give_up_after(app, attempt, CHECK_WAIT, Dialog::CouldNotCheck);
 }
 
 pub fn follow_the_page<R: Runtime>(app: &App<R>) {
-    let handle = app.handle().clone();
+    let checking = app.handle().clone();
     app.listen_any(CHECK_EVENT, move |event| {
-        let answer = answer_in(event.payload());
-        if answer.is_none() {
-            eprintln!(
-                "the page sent an update check the menu bar cannot read: {}",
-                event.payload()
-            );
-        }
-        let Some(attempt) = update_check().settle() else {
+        if !update_check().settle(|stage| matches!(stage, Stage::Checking(_))) {
             return;
-        };
-        show_finding(&handle, attempt, finding_of(answer));
+        }
+        show_idle(&checking);
+        present(&checking, dialog_of_check(check_answer_in(event.payload())));
+    });
+    let installing = app.handle().clone();
+    app.listen_any(INSTALL_EVENT, move |event| {
+        if !update_check().settle(|stage| matches!(stage, Stage::Installing(_))) {
+            return;
+        }
+        show_idle(&installing);
+        present(
+            &installing,
+            dialog_of_install(install_answer_in(event.payload())),
+        );
     });
 }
 
-fn show_finding<R: Runtime>(app: &AppHandle<R>, attempt: u64, finding: Finding) {
-    let text = finding.text(Wording::of(Language::of_this_computer()));
-    let shown =
-        app.run_on_main_thread(move || menu_bar_update_check_native::show_finding(attempt, text));
-    if let Err(error) = shown {
-        eprintln!("the menu bar did not show what the update check found: {error}");
+fn install<R: Runtime>(app: &AppHandle<R>) {
+    let Some(attempt) = update_check().begin(Stage::Installing) else {
+        return;
+    };
+    show_busy(app, |wording| wording.downloading);
+    if let Err(error) = app.emit_to(MAIN_WINDOW_LABEL, INSTALL_REQUESTED_EVENT, ()) {
+        eprintln!("the page was not asked to install the update: {error}");
     }
-    match finding.follow_up() {
-        FollowUp::Install => app_update_menu::check_for_updates(app),
-        FollowUp::ShowWindow => show_main_window(app),
-        FollowUp::Nothing => {}
+    give_up_after(app, attempt, INSTALL_WAIT, Dialog::InstallFailed);
+}
+
+fn give_up_after<R: Runtime>(app: &AppHandle<R>, attempt: u64, wait: Duration, dialog: Dialog) {
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(wait);
+        if update_check().time_out(attempt) {
+            show_idle(&app);
+            present(&app, dialog);
+        }
+    });
+}
+
+fn present<R: Runtime>(app: &AppHandle<R>, dialog: Dialog) {
+    let current = app.package_info().version.to_string();
+    let message = Message::of(
+        &dialog,
+        &current,
+        UpdateWording::of(Language::of_this_computer()),
+    );
+    let buttons = match message.decline {
+        Some(decline) => {
+            MessageDialogButtons::OkCancelCustom(message.confirm.to_string(), decline.to_string())
+        }
+        None => MessageDialogButtons::OkCustom(message.confirm.to_string()),
+    };
+    bring_to_front(app);
+    let handle = app.clone();
+    app.dialog()
+        .message(message.detail)
+        .title(message.title)
+        .kind(MessageDialogKind::Info)
+        .buttons(buttons)
+        .show(move |confirmed| {
+            if confirmed {
+                follow_up(&handle, &dialog);
+            }
+        });
+}
+
+fn follow_up<R: Runtime>(app: &AppHandle<R>, dialog: &Dialog) {
+    match dialog {
+        Dialog::Offer(_) => install(app),
+        Dialog::Restart(_) => app.restart(),
+        _ => {}
     }
 }
 
-fn answer_in(payload: &str) -> Option<Answer> {
+fn bring_to_front<R: Runtime>(app: &AppHandle<R>) {
+    let shown = app.run_on_main_thread(|| {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        #[allow(deprecated)]
+        NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+    });
+    if let Err(error) = shown {
+        eprintln!("the app did not come forward for its update dialog: {error}");
+    }
+}
+
+fn show_busy<R: Runtime>(app: &AppHandle<R>, title_of: fn(UpdateWording) -> &'static str) {
+    let title = title_of(UpdateWording::of(Language::of_this_computer()));
+    show_update_item(app, title, false);
+}
+
+fn show_idle<R: Runtime>(app: &AppHandle<R>) {
+    let title = Wording::of(Language::of_this_computer()).check_for_updates;
+    show_update_item(app, title, true);
+}
+
+fn show_update_item<R: Runtime>(app: &AppHandle<R>, title: &'static str, is_enabled: bool) {
+    let shown =
+        app.run_on_main_thread(move || menu_bar_native::show_update_check(title, is_enabled));
+    if let Err(error) = shown {
+        eprintln!("the menu bar kept an old update check item: {error}");
+    }
+}
+
+fn check_answer_in(payload: &str) -> Option<CheckAnswer> {
     serde_json::from_str(payload).ok()
 }
 
-fn finding_of(answer: Option<Answer>) -> Finding {
-    let Some(answer) = answer else {
-        return Finding::Unreachable;
-    };
-    let version = answer
-        .version
+fn install_answer_in(payload: &str) -> Option<InstallAnswer> {
+    serde_json::from_str(payload).ok()
+}
+
+fn named_version(version: Option<String>) -> Option<String> {
+    version
         .map(|version| version.trim().to_string())
-        .filter(|version| !version.is_empty());
-    match answer.outcome {
-        Outcome::Current => Finding::Current,
-        Outcome::Unreachable => Finding::Unreachable,
-        Outcome::Available | Outcome::Installing => Finding::NewVersion(version),
-        Outcome::Ready => version.map_or(Finding::Unreachable, Finding::Ready),
+        .filter(|version| !version.is_empty())
+}
+
+fn dialog_of_check(answer: Option<CheckAnswer>) -> Dialog {
+    let Some(answer) = answer else {
+        return Dialog::CouldNotCheck;
+    };
+    let version = named_version(answer.version);
+    match (answer.outcome, version) {
+        (CheckOutcome::Current, _) => Dialog::UpToDate,
+        (CheckOutcome::Installing, _) => Dialog::AlreadyDownloading,
+        (CheckOutcome::Available, Some(version)) => Dialog::Offer(version),
+        (CheckOutcome::Ready, Some(version)) => Dialog::Restart(version),
+        (CheckOutcome::Unreachable | CheckOutcome::Available | CheckOutcome::Ready, _) => {
+            Dialog::CouldNotCheck
+        }
+    }
+}
+
+fn dialog_of_install(answer: Option<InstallAnswer>) -> Dialog {
+    let Some(answer) = answer else {
+        return Dialog::InstallFailed;
+    };
+    match (answer.outcome, named_version(answer.version)) {
+        (InstallOutcome::Installed, Some(version)) => Dialog::Restart(version),
+        _ => Dialog::InstallFailed,
     }
 }
 
@@ -214,140 +400,152 @@ fn finding_of(answer: Option<Answer>) -> Finding {
 mod tests {
     use super::*;
 
-    fn finding_in(payload: &str) -> Finding {
-        finding_of(answer_in(payload))
+    fn checked(payload: &str) -> Dialog {
+        dialog_of_check(check_answer_in(payload))
+    }
+
+    fn installed(payload: &str) -> Dialog {
+        dialog_of_install(install_answer_in(payload))
     }
 
     #[test]
-    fn a_second_click_while_checking_starts_nothing() {
+    fn a_second_click_while_checking_or_installing_starts_nothing() {
         let mut check = UpdateCheck::idle();
-        assert_eq!(check.begin(), Some(1));
-        assert_eq!(check.begin(), None);
-        assert_eq!(check.settle(), Some(1));
-        assert_eq!(check.begin(), Some(2));
+        assert_eq!(check.begin(Stage::Checking), Some(1));
+        assert_eq!(check.begin(Stage::Checking), None);
+        assert_eq!(check.begin(Stage::Installing), None);
+        assert!(check.settle(|stage| matches!(stage, Stage::Checking(_))));
+        assert_eq!(check.begin(Stage::Installing), Some(2));
+        assert_eq!(check.begin(Stage::Checking), None);
     }
 
     #[test]
-    fn an_answer_counts_once_and_only_while_checking() {
+    fn an_answer_counts_only_for_the_step_that_waits_for_it() {
         let mut check = UpdateCheck::idle();
-        assert_eq!(check.settle(), None);
-        let attempt = check.begin().unwrap();
-        assert_eq!(check.settle(), Some(attempt));
-        assert_eq!(check.settle(), None);
-        assert!(!check.time_out(attempt));
+        assert!(!check.settle(|stage| matches!(stage, Stage::Checking(_))));
+        check.begin(Stage::Installing);
+        assert!(!check.settle(|stage| matches!(stage, Stage::Checking(_))));
+        assert!(check.settle(|stage| matches!(stage, Stage::Installing(_))));
+        assert!(!check.settle(|stage| matches!(stage, Stage::Installing(_))));
     }
 
     #[test]
     fn a_wait_from_an_earlier_click_does_not_end_a_later_one() {
         let mut check = UpdateCheck::idle();
-        let earlier = check.begin().unwrap();
-        assert_eq!(check.settle(), Some(earlier));
-        let later = check.begin().unwrap();
+        let earlier = check.begin(Stage::Checking).unwrap();
+        check.settle(|stage| matches!(stage, Stage::Checking(_)));
+        let later = check.begin(Stage::Installing).unwrap();
         assert!(!check.time_out(earlier));
         assert!(check.time_out(later));
-        assert_eq!(check.settle(), None);
+        assert!(!check.time_out(later));
     }
 
     #[test]
-    fn a_finding_of_an_earlier_attempt_leaves_a_later_spinner_turning() {
-        let shown = ShownAttempt::checking(2);
-        assert_eq!(shown.found(1), None);
-        assert!(shown.is_checking());
-        let settled = shown.found(2).unwrap();
-        assert!(!settled.is_checking());
-        assert_eq!(settled.found(2), None);
-        assert_eq!(ShownAttempt::idle().found(1), None);
-    }
-
-    #[test]
-    fn reads_each_outcome_the_page_sends() {
+    fn each_check_the_page_answers_leads_to_its_dialog() {
         assert_eq!(
-            finding_in(r#"{"outcome":"current","version":null}"#),
-            Finding::Current
+            checked(r#"{"outcome":"current","version":null}"#),
+            Dialog::UpToDate
         );
         assert_eq!(
-            finding_in(r#"{"outcome":"unreachable","version":null}"#),
-            Finding::Unreachable
+            checked(r#"{"outcome":"available","version":" 0.0.24 "}"#),
+            Dialog::Offer("0.0.24".into())
         );
         assert_eq!(
-            finding_in(r#"{"outcome":"available","version":"0.0.13"}"#),
-            Finding::NewVersion(Some("0.0.13".into()))
+            checked(r#"{"outcome":"ready","version":"0.0.24"}"#),
+            Dialog::Restart("0.0.24".into())
         );
         assert_eq!(
-            finding_in(r#"{"outcome":"installing","version":" 0.0.13 "}"#),
-            Finding::NewVersion(Some("0.0.13".into()))
+            checked(r#"{"outcome":"installing","version":null}"#),
+            Dialog::AlreadyDownloading
         );
         assert_eq!(
-            finding_in(r#"{"outcome":"available","version":""}"#),
-            Finding::NewVersion(None)
-        );
-        assert_eq!(
-            finding_in(r#"{"outcome":"ready","version":" 0.0.13 "}"#),
-            Finding::Ready("0.0.13".into())
+            checked(r#"{"outcome":"unreachable","version":null}"#),
+            Dialog::CouldNotCheck
         );
     }
 
     #[test]
-    fn a_ready_answer_without_a_version_counts_as_unreachable() {
+    fn an_update_without_a_version_or_an_unreadable_answer_could_not_be_checked() {
         assert_eq!(
-            finding_in(r#"{"outcome":"ready","version":"  "}"#),
-            Finding::Unreachable
+            checked(r#"{"outcome":"available","version":"  "}"#),
+            Dialog::CouldNotCheck
         );
+        assert_eq!(checked(r#"{"outcome":"ready"}"#), Dialog::CouldNotCheck);
         assert_eq!(
-            finding_in(r#"{"outcome":"ready","version":null}"#),
-            Finding::Unreachable
+            checked(r#"{"outcome":"later","version":null}"#),
+            Dialog::CouldNotCheck
         );
-        assert_eq!(finding_in(r#"{"outcome":"ready"}"#), Finding::Unreachable);
+        assert_eq!(checked("null"), Dialog::CouldNotCheck);
     }
 
     #[test]
-    fn an_unreadable_answer_counts_as_unreachable() {
-        assert_eq!(answer_in(r#"{"outcome":"later","version":null}"#), None);
-        assert_eq!(answer_in("null"), None);
-        assert_eq!(finding_in(r#"{"outcome":"later"}"#), Finding::Unreachable);
+    fn only_an_installed_version_asks_to_restart() {
+        assert_eq!(
+            installed(r#"{"outcome":"installed","version":"0.0.24"}"#),
+            Dialog::Restart("0.0.24".into())
+        );
+        assert_eq!(
+            installed(r#"{"outcome":"installed","version":null}"#),
+            Dialog::InstallFailed
+        );
+        assert_eq!(
+            installed(r#"{"outcome":"failed","version":"0.0.24"}"#),
+            Dialog::InstallFailed
+        );
+        assert_eq!(installed("{}"), Dialog::InstallFailed);
     }
 
     #[test]
-    fn each_finding_reads_as_short_text() {
-        let korean = Wording::of(Language::Ko);
-        assert_eq!(
-            Finding::Current.text(korean).as_deref(),
-            Some("최신 버전이에요")
+    fn an_offer_names_both_versions_and_asks_before_installing() {
+        let korean = Message::of(
+            &Dialog::Offer("0.0.24".into()),
+            "0.0.23",
+            UpdateWording::of(Language::Ko),
         );
         assert_eq!(
-            Finding::Unreachable.text(korean).as_deref(),
-            Some("확인하지 못했어요")
+            korean,
+            Message {
+                title: "새 버전이 나왔어요".into(),
+                detail: "0.0.24 버전을 설치할 수 있어요. 지금은 0.0.23 버전을 쓰고 있어요.".into(),
+                confirm: "업데이트",
+                decline: Some("나중에"),
+            }
         );
-        let english = Wording::of(Language::En);
-        assert_eq!(
-            Finding::NewVersion(Some("0.0.13".into()))
-                .text(english)
-                .as_deref(),
-            Some("New version 0.0.13")
-        );
-        assert_eq!(Finding::NewVersion(None).text(english), None);
-        assert_eq!(
-            Finding::Ready("0.0.13".into()).text(english).as_deref(),
-            Some("0.0.13 installed")
+        let english = Message::of(
+            &Dialog::Restart("0.0.24".into()),
+            "0.0.23",
+            UpdateWording::of(Language::En),
         );
         assert_eq!(
-            Finding::Ready("0.0.13".into()).text(korean).as_deref(),
-            Some("0.0.13 설치됨")
+            (english.detail.as_str(), english.confirm, english.decline),
+            (
+                "Restart Intern Kim to use 0.0.24.",
+                "Restart",
+                Some("Later")
+            )
         );
     }
 
     #[test]
-    fn only_a_new_version_installs_and_only_a_ready_one_shows_the_window() {
-        assert_eq!(Finding::NewVersion(None).follow_up(), FollowUp::Install);
+    fn a_dialog_with_nothing_to_choose_only_acknowledges() {
+        let up_to_date = Message::of(&Dialog::UpToDate, "0.0.23", UpdateWording::of(Language::Ko));
         assert_eq!(
-            Finding::NewVersion(Some("0.0.13".into())).follow_up(),
-            FollowUp::Install
+            (
+                up_to_date.detail.as_str(),
+                up_to_date.confirm,
+                up_to_date.decline
+            ),
+            ("지금 쓰는 0.0.23 버전이 가장 최신이에요.", "확인", None)
         );
-        assert_eq!(
-            Finding::Ready("0.0.13".into()).follow_up(),
-            FollowUp::ShowWindow
-        );
-        assert_eq!(Finding::Current.follow_up(), FollowUp::Nothing);
-        assert_eq!(Finding::Unreachable.follow_up(), FollowUp::Nothing);
+        for dialog in [
+            Dialog::CouldNotCheck,
+            Dialog::AlreadyDownloading,
+            Dialog::InstallFailed,
+        ] {
+            assert_eq!(
+                Message::of(&dialog, "0.0.23", UpdateWording::of(Language::En)).decline,
+                None
+            );
+        }
     }
 }

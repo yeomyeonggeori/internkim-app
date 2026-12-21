@@ -26,8 +26,6 @@ mod menu_bar_section_views;
 mod menu_bar_sections;
 #[cfg(target_os = "macos")]
 mod menu_bar_update_check;
-#[cfg(target_os = "macos")]
-mod menu_bar_update_check_native;
 mod startup_url;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 mod web_view_recovery;
