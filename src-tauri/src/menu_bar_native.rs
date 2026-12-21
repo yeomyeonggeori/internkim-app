@@ -2,7 +2,7 @@ use crate::{
     menu_bar::{versions_text, worked_text, Action, Attendance, ClockKind, Version, Wording},
     menu_bar_icon,
     menu_bar_move_row::MoveRow,
-    menu_bar_section_views, menu_bar_update_check_native,
+    menu_bar_section_views,
 };
 use objc2::{
     define_class, msg_send,
@@ -135,7 +135,6 @@ define_class!(
         #[unsafe(method(menuWillOpen:))]
         fn menu_will_open(&self, _menu: &NSMenu) {
             (self.ivars().on_open)();
-            menu_bar_update_check_native::clear_finding();
             show_worked();
             self.start_ticking();
         }
@@ -183,6 +182,7 @@ struct MenuBar {
     move_row: MoveRow,
     clock_separator: Retained<NSMenuItem>,
     versions: Retained<NSMenuItem>,
+    update_check: Retained<NSMenuItem>,
     worked: RefCell<Option<Worked>>,
     wording: Wording,
 }
@@ -252,11 +252,6 @@ pub fn install(
         Action::CheckForUpdates,
         "",
     );
-    update_check.setView(Some(&menu_bar_update_check_native::update_check_view(
-        mtm,
-        wording.check_for_updates,
-        perform.clone(),
-    )));
     menu.addItem(&update_check);
     menu.addItem(&action_item(
         mtm,
@@ -280,11 +275,22 @@ pub fn install(
         move_row,
         clock_separator,
         versions: versions_item,
+        update_check,
         worked: RefCell::new(None),
         wording,
     };
     lay_out_attendance(mtm, &menu_bar, None);
     MENU_BAR.with_borrow_mut(|slot| *slot = Some(menu_bar));
+}
+
+pub fn show_update_check(title: &str, is_enabled: bool) {
+    MENU_BAR.with_borrow(|slot| {
+        let Some(menu_bar) = slot else {
+            return;
+        };
+        menu_bar.update_check.setTitle(&NSString::from_str(title));
+        menu_bar.update_check.setEnabled(is_enabled);
+    });
 }
 
 pub fn show_allowed(is_allowed: bool) {
