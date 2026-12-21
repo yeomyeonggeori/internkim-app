@@ -34,6 +34,7 @@ const RESERVED_FIRST_SEGMENTS: &[&str] = &[
     "memory",
     "messenger",
     "mini",
+    "more",
     "oauth",
     "organization",
     "privacy",
