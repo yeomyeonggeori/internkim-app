@@ -1,3 +1,0 @@
-[default]
-description = "Lets the web app list, buy and finish App Store in-app purchases and open the App Store's subscription manager"
-permissions = ["allow-products", "allow-purchase", "allow-finish", "allow-unfinished", "allow-manage-subscriptions"]
