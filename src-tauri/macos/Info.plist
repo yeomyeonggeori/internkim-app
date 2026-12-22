@@ -17,6 +17,8 @@
 	<string>Intern Kim reads the connection code from your KimMini on the same network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Intern Kim hears what you ask it out loud and writes it down for the agent.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Intern Kim writes down what you say with speech recognition.</string>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>INSendMessageIntent</string>

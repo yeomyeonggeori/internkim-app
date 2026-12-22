@@ -1871,6 +1871,7 @@ dependencies = [
  "tauri-plugin-process",
  "tauri-plugin-share-sheet",
  "tauri-plugin-silent-push",
+ "tauri-plugin-speech-recognition",
  "tauri-plugin-updater",
 ]
 
@@ -4394,6 +4395,14 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-silent-push"
+version = "0.1.0"
+dependencies = [
+ "tauri",
+ "tauri-plugin",
+]
+
+[[package]]
+name = "tauri-plugin-speech-recognition"
 version = "0.1.0"
 dependencies = [
  "tauri",
