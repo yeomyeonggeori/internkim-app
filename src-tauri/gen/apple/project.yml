@@ -65,7 +65,9 @@ targets:
         UIBackgroundModes: [remote-notification]
         NSUserActivityTypes: [INSendMessageIntent]
         NSSupportsLiveActivities: true
+        NSMicrophoneUsageDescription: Intern Kim uses the microphone while you speak a request.
         NSPhotoLibraryAddUsageDescription: Intern Kim saves the pictures and videos you download into your photo library.
+        NSSpeechRecognitionUsageDescription: Intern Kim writes down what you say with speech recognition.
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
     entitlements:

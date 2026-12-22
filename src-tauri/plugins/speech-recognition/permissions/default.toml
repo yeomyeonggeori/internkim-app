@@ -1,0 +1,3 @@
+[default]
+description = "Lets the web app write down what a person says, with the phone's own speech recognition"
+permissions = ["allow-listen", "allow-finish", "allow-cancel"]

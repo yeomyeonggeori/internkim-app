@@ -24,8 +24,12 @@
 	<string>0.1.0</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Intern Kim uses the microphone while you speak a request.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Intern Kim saves the pictures and videos you download into your photo library.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Intern Kim writes down what you say with speech recognition.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSUserActivityTypes</key>
