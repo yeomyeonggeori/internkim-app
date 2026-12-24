@@ -1,0 +1,3 @@
+[default]
+description = "Lets company setup read the connection code a box shows on the same network, and take the code its page hands back"
+permissions = ["allow-read", "allow-follow-handed-code", "allow-take-handed-code"]
