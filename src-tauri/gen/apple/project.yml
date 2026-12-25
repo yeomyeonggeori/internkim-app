@@ -65,6 +65,10 @@ targets:
         UIBackgroundModes: [remote-notification]
         NSUserActivityTypes: [INSendMessageIntent]
         NSSupportsLiveActivities: true
+        NSLocalNetworkUsageDescription: Intern Kim reads the connection code from your KimMini on the same network.
+        CFBundleURLTypes:
+          - CFBundleURLName: ai.intern.kim
+            CFBundleURLSchemes: [ai.intern.kim.box]
         NSPhotoLibraryAddUsageDescription: Intern Kim saves the pictures and videos you download into your photo library.
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

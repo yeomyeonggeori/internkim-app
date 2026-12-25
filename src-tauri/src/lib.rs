@@ -39,6 +39,7 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_box_code::init())
         .setup(|app| {
             startup_url::create_main_window(app)?;
             #[cfg(desktop)]

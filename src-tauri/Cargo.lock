@@ -1854,6 +1854,7 @@ dependencies = [
  "tauri-plugin-attendance-widget",
  "tauri-plugin-autostart",
  "tauri-plugin-back-gesture",
+ "tauri-plugin-box-code",
  "tauri-plugin-desktop-control",
  "tauri-plugin-dialog",
  "tauri-plugin-file-download",
@@ -4156,6 +4157,16 @@ dependencies = [
 name = "tauri-plugin-back-gesture"
 version = "0.1.0"
 dependencies = [
+ "tauri",
+ "tauri-plugin",
+]
+
+[[package]]
+name = "tauri-plugin-box-code"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-plugin",
 ]

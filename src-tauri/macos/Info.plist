@@ -2,6 +2,19 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>ai.intern.kim</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>ai.intern.kim.box</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Intern Kim reads the connection code from your KimMini on the same network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Intern Kim hears what you ask it out loud and writes it down for the agent.</string>
 	<key>NSUserActivityTypes</key>
