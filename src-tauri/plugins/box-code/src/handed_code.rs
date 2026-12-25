@@ -1,6 +1,8 @@
 use serde::Serialize;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use tauri::{ipc::Channel, AppHandle, Manager, RunEvent, Runtime, State, Url};
+use tauri::{ipc::Channel, State, Url};
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
+use tauri::{AppHandle, Manager, RunEvent, Runtime};
 
 const SCHEME: &str = "ai.intern.kim.box";
 const PATH: &str = "/code";
@@ -22,6 +24,7 @@ struct Delivery {
 }
 
 impl HandedCodes {
+    #[cfg_attr(not(any(target_os = "macos", target_os = "ios", target_os = "android")), allow(dead_code))]
     fn hand(&self, handed: HandedCode) -> tauri::Result<()> {
         let mut delivery = self.delivery();
         delivery.untaken = Some(handed);
@@ -62,6 +65,7 @@ pub fn take_handed_code(handed: State<'_, HandedCodes>) -> Option<HandedCode> {
     handed.take()
 }
 
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
 pub fn keep_code_handed_by_a_box_page<R: Runtime>(app: &AppHandle<R>, event: &RunEvent) {
     let RunEvent::Opened { urls } = event else {
         return;
@@ -73,6 +77,7 @@ pub fn keep_code_handed_by_a_box_page<R: Runtime>(app: &AppHandle<R>, event: &Ru
     }
 }
 
+#[cfg_attr(not(any(target_os = "macos", target_os = "ios", target_os = "android")), allow(dead_code))]
 fn handed_code(url: &Url) -> Option<HandedCode> {
     if url.scheme() != SCHEME || url.path() != PATH {
         return None;

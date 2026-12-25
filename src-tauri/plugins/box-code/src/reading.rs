@@ -68,7 +68,8 @@ fn ask(socket: &SocketAddr, host: &str) -> io::Result<String> {
     let mut connection = TcpStream::connect_timeout(socket, TIMEOUT)?;
     connection.set_read_timeout(Some(TIMEOUT))?;
     connection.set_write_timeout(Some(TIMEOUT))?;
-    write!(connection, "GET {PAIRING_CODE_PATH} HTTP/1.0\r\nHost: {host}:{}\r\n\r\n", socket.port())?;
+    let request = format!("GET {PAIRING_CODE_PATH} HTTP/1.0\r\nHost: {host}:{}\r\n\r\n", socket.port());
+    connection.write_all(request.as_bytes())?;
     let mut answer = String::new();
     connection.take(LONGEST_ANSWER).read_to_string(&mut answer)?;
     Ok(answer)

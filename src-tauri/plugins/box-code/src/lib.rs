@@ -11,7 +11,11 @@ use tauri::{
     AppHandle, Manager, Runtime,
 };
 
-const PRESENCE_SCRIPT: &str = "Object.defineProperty(window, '__INTERNKIM_BOX_CODE__', { value: true });";
+const TAKES_HANDED_CODES: bool = cfg!(any(target_os = "macos", target_os = "ios", target_os = "android"));
+
+fn presence_script() -> String {
+    format!("Object.defineProperty(window, '__INTERNKIM_BOX_CODE__', {{ value: {{ takesHandedCodes: {TAKES_HANDED_CODES} }} }});")
+}
 
 #[tauri::command]
 async fn read<R: Runtime>(app: AppHandle<R>, addresses: Vec<String>, public_key: String) -> Result<String, ReadFailure> {
@@ -25,8 +29,8 @@ async fn read<R: Runtime>(app: AppHandle<R>, addresses: Vec<String>, public_key:
 }
 
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
-    Builder::new("box-code")
-        .js_init_script(PRESENCE_SCRIPT)
+    let plugin = Builder::new("box-code")
+        .js_init_script(presence_script())
         .invoke_handler(tauri::generate_handler![
             read,
             handed_code::follow_handed_code,
@@ -37,7 +41,8 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             #[cfg(target_os = "android")]
             app.manage(network_permission::LocalNetwork::register(_api)?);
             Ok(())
-        })
-        .on_event(handed_code::keep_code_handed_by_a_box_page)
-        .build()
+        });
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
+    let plugin = plugin.on_event(handed_code::keep_code_handed_by_a_box_page);
+    plugin.build()
 }
