@@ -19,6 +19,7 @@ const STOP_LIMIT: Duration = Duration::from_secs(20);
 const PROGRAM: &str = "internkim-browser-station";
 const MOLI: &str = "moli";
 const AGENT_BROWSER: &str = "agent-browser";
+const AGENT_DESKTOP: &str = "agent-desktop";
 const ANSWER_LIMIT: Duration = Duration::from_secs(115);
 
 #[derive(Debug, PartialEq)]
@@ -33,6 +34,7 @@ pub struct StationProgram {
     pub moli: PathBuf,
     pub chrome: Option<PathBuf>,
     pub agent_browser: PathBuf,
+    pub agent_desktop: PathBuf,
     pub state_directory: PathBuf,
 }
 
@@ -43,14 +45,20 @@ impl StationProgram {
             moli: directory.join(executable_name(MOLI)),
             chrome: installed_chrome(),
             agent_browser: directory.join(executable_name(AGENT_BROWSER)),
+            agent_desktop: directory.join(executable_name(AGENT_DESKTOP)),
             state_directory,
         }
     }
 
     fn is_runnable(&self) -> bool {
-        [&self.station, &self.moli, &self.agent_browser]
-            .into_iter()
-            .all(|program| is_executable(program))
+        [
+            &self.station,
+            &self.moli,
+            &self.agent_browser,
+            &self.agent_desktop,
+        ]
+        .into_iter()
+        .all(|program| is_executable(program))
     }
 
     fn spawn(&self) -> std::io::Result<Child> {
@@ -66,6 +74,8 @@ impl StationProgram {
         command
             .arg("--agent-browser")
             .arg(&self.agent_browser)
+            .arg("--agent-desktop")
+            .arg(&self.agent_desktop)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -158,13 +168,11 @@ impl Station {
         };
         match timeout(self.answer_limit, answer).await {
             Ok(Ok(answer)) => Outcome::Answered(answer),
-            Ok(Err(_)) => {
-                Outcome::MayHaveRun("the browser station ended before it answered".to_string())
-            }
+            Ok(Err(_)) => Outcome::MayHaveRun("the station ended before it answered".to_string()),
             Err(_) => {
                 answers.give_up(request_id);
                 Outcome::MayHaveRun(format!(
-                    "the browser station gave no answer within {} seconds",
+                    "the station gave no answer within {} seconds",
                     self.answer_limit.as_secs()
                 ))
             }
@@ -179,11 +187,10 @@ impl Station {
         let mut running = self.process.lock().await;
         if !running.as_mut().is_some_and(Process::is_alive) {
             *running = Some(self.start().map_err(|error| {
-                format!("the browser station could not start on this computer: {error}")
+                format!("the station could not start on this computer: {error}")
             })?);
         }
-        let not_taken =
-            |reason: String| format!("the browser station did not take the request: {reason}");
+        let not_taken = |reason: String| format!("the station did not take the request: {reason}");
         let process = running
             .as_mut()
             .ok_or_else(|| not_taken("it is not running".to_string()))?;
@@ -208,7 +215,7 @@ impl Station {
             .is_err()
         {
             eprintln!(
-                "the browser station did not stop within {} seconds of its input closing, so it was killed",
+                "the station did not stop within {} seconds of its input closing, so it was killed",
                 self.stop_limit.as_secs()
             );
             let _ = process.child.kill().await;
@@ -252,7 +259,7 @@ async fn hand_out(output: ChildStdout, answers: Arc<Answers>) {
         match serde_json::from_str(&line) {
             Ok(answer) => answers.settle(answer),
             Err(error) => {
-                eprintln!("the browser station answered a line that is not JSON: {error}");
+                eprintln!("the station answered a line that is not JSON: {error}");
                 break;
             }
         }
@@ -365,7 +372,12 @@ touch "$here/closed" 2>/dev/null
                 std::process::id()
             ));
             fs::create_dir_all(&directory).unwrap();
-            for (name, script) in [(PROGRAM, FAKE_STATION), (MOLI, ""), (AGENT_BROWSER, "")] {
+            for (name, script) in [
+                (PROGRAM, FAKE_STATION),
+                (MOLI, ""),
+                (AGENT_BROWSER, ""),
+                (AGENT_DESKTOP, ""),
+            ] {
                 place_executable(&directory.join(name), script);
             }
             Self { directory }
@@ -431,7 +443,7 @@ touch "$here/closed" 2>/dev/null
             let directory = fake.directory.display();
             assert_eq!(
                 fake.read("arguments"),
-                format!("--state-directory\n{directory}/browsers\n--moli\n{directory}/moli\n--agent-browser\n{directory}/agent-browser\n")
+                format!("--state-directory\n{directory}/browsers\n--moli\n{directory}/moli\n--agent-browser\n{directory}/agent-browser\n--agent-desktop\n{directory}/agent-desktop\n")
             );
         });
     }
@@ -462,7 +474,7 @@ touch "$here/closed" 2>/dev/null
             let directory = fake.directory.display();
             assert_eq!(
                 fake.read("arguments"),
-                format!("--state-directory\n{directory}/browsers\n--moli\n{directory}/moli\n--chrome\n{}\n--agent-browser\n{directory}/agent-browser\n", chrome.display())
+                format!("--state-directory\n{directory}/browsers\n--moli\n{directory}/moli\n--chrome\n{}\n--agent-browser\n{directory}/agent-browser\n--agent-desktop\n{directory}/agent-desktop\n", chrome.display())
             );
         });
     }
@@ -551,7 +563,7 @@ touch "$here/closed" 2>/dev/null
 
             assert_eq!(
                 ended,
-                Outcome::MayHaveRun("the browser station ended before it answered".to_string())
+                Outcome::MayHaveRun("the station ended before it answered".to_string())
             );
             assert_eq!(station.answer(&next).await, Outcome::Answered(next));
             assert_eq!(fake.starts(), 2);
@@ -602,7 +614,7 @@ touch "$here/closed" 2>/dev/null
                 .await;
 
             assert!(
-                matches!(outcome, Outcome::NotRun(reason) if reason.starts_with("the browser station could not start"))
+                matches!(outcome, Outcome::NotRun(reason) if reason.starts_with("the station could not start"))
             );
         });
     }
