@@ -18,45 +18,81 @@ const CURSOR_IMAGE_FILE: &str = "agent-cursor.png";
 const CURSOR_SIZE: &str = "0.5";
 const CURSOR_HOTSPOT: &str = "7,5";
 
+const CURSOR_TRAVEL_MILLISECONDS: &str = "40,80";
+const OVERLAY_HIDDEN: [&str; 2] = ["cursor-overlay", "disable"];
+
+#[derive(Clone, Copy)]
+pub struct CursorLook<'a> {
+    pub language: Language,
+    pub image_directory: Option<&'a Path>,
+    pub is_hidden: bool,
+}
+
+struct Session {
+    name: String,
+    is_cursor_hidden: bool,
+}
+
 #[derive(Default)]
 pub struct VisibleCursor {
-    session: Mutex<Option<String>>,
+    session: Mutex<Option<Session>>,
 }
 
 impl VisibleCursor {
-    pub async fn session(
-        &self,
-        sidecar: Sidecar<'_>,
-        language: Language,
-        image_directory: Option<&Path>,
-    ) -> Option<String> {
+    pub async fn session(&self, sidecar: Sidecar<'_>, look: CursorLook<'_>) -> Option<String> {
         let mut session = self.session.lock().await;
         if session.is_none() {
-            let image = image_directory.and_then(placed_image);
-            *session = started(sidecar, language, image.as_deref()).await;
+            *session = started(sidecar).await;
         }
-        session.clone()
+        let session = session.as_mut()?;
+        session.draw(sidecar, look).await;
+        Some(session.name.clone())
     }
 
-    pub async fn hide(&self, sidecar: Sidecar<'_>) {
-        if let Some(session) = self.session.lock().await.take() {
-            run(sidecar, &["session", "end", &session], None).await;
+    pub async fn redraw(&self, sidecar: Sidecar<'_>, look: CursorLook<'_>) {
+        if let Some(session) = self.session.lock().await.as_mut() {
+            session.draw(sidecar, look).await;
         }
+    }
+
+    pub async fn end(&self, sidecar: Sidecar<'_>) {
+        if let Some(session) = self.session.lock().await.take() {
+            run(sidecar, &["session", "end", &session.name], None).await;
+        }
+    }
+}
+
+impl Session {
+    async fn draw(&mut self, sidecar: Sidecar<'_>, look: CursorLook<'_>) {
+        if self.is_cursor_hidden == look.is_hidden {
+            return;
+        }
+        let overlay = overlay_of(look);
+        let overlay: Vec<&str> = overlay.iter().map(String::as_str).collect();
+        run(sidecar, &overlay, Some(&self.name)).await;
+        self.is_cursor_hidden = look.is_hidden;
     }
 }
 
 const SESSION_START: [&str; 5] = ["session", "start", "--no-trace", "--name", "internkim"];
 
-async fn started(sidecar: Sidecar<'_>, language: Language, image: Option<&Path>) -> Option<String> {
-    let session = session_in(&run(sidecar, &SESSION_START, None).await);
-    let Some(session) = session else {
+async fn started(sidecar: Sidecar<'_>) -> Option<Session> {
+    let name = session_in(&run(sidecar, &SESSION_START, None).await);
+    if name.is_none() {
         eprintln!("the agent's cursor will not be shown: no desktop session started");
-        return None;
-    };
-    let overlay = overlay_with_its_name(language, image);
-    let overlay: Vec<&str> = overlay.iter().map(String::as_str).collect();
-    run(sidecar, &overlay, Some(&session)).await;
-    Some(session)
+    }
+    name.map(|name| Session {
+        name,
+        is_cursor_hidden: true,
+    })
+}
+
+fn overlay_of(look: CursorLook<'_>) -> Vec<String> {
+    if look.is_hidden {
+        return OVERLAY_HIDDEN.map(String::from).to_vec();
+    }
+    let image = look.image_directory.and_then(placed_image);
+    overlay_with_its_name(look.language, image.as_deref())
 }
 
 fn overlay_with_its_name(language: Language, image: Option<&Path>) -> Vec<String> {
@@ -67,6 +103,8 @@ fn overlay_with_its_name(language: Language, image: Option<&Path>) -> Vec<String
         name_in(language),
         "--accent",
         ACCENT,
+        "--travel-ms",
+        CURSOR_TRAVEL_MILLISECONDS,
     ]
     .map(String::from)
     .to_vec();
@@ -144,6 +182,22 @@ mod tests {
             &overlay[..4],
             &["cursor-overlay", "enable", "--label", "김인턴"]
         );
+    }
+
+    #[test]
+    fn a_hidden_cursor_is_turned_off_and_a_shown_one_is_drawn_again() {
+        let look = CursorLook {
+            language: Language::En,
+            image_directory: None,
+            is_hidden: true,
+        };
+
+        assert_eq!(overlay_of(look), ["cursor-overlay", "disable"]);
+        let shown = overlay_of(CursorLook {
+            is_hidden: false,
+            ..look
+        });
+        assert_eq!(shown[..2], ["cursor-overlay", "enable"]);
     }
 
     #[test]

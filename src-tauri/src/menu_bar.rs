@@ -17,6 +17,7 @@ const SETTINGS_ROUTE: &str = "settings";
 pub enum Action {
     OpenApp,
     ToggleDesktopControl,
+    ToggleCursor,
     CheckForUpdates,
     OpenSettings,
     Quit,
@@ -29,6 +30,21 @@ pub enum Action {
     StopRun(menu_bar_sections::StopRequest),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ComputerUse {
+    pub is_allowed: bool,
+    pub is_cursor_hidden: bool,
+}
+
+impl ComputerUse {
+    fn of<R: Runtime>(app: &AppHandle<R>) -> Self {
+        Self {
+            is_allowed: tauri_plugin_desktop_control::is_allowed(app),
+            is_cursor_hidden: tauri_plugin_desktop_control::is_cursor_hidden(app),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Wording {
     pub name: &'static str,
@@ -37,6 +53,8 @@ pub struct Wording {
     pub open: &'static str,
     pub turn_off_computer_use: &'static str,
     pub turn_on_computer_use: &'static str,
+    pub hide_cursor: &'static str,
+    pub show_cursor: &'static str,
     pub clock_in: &'static str,
     pub clock_out: &'static str,
     pub change_location: &'static str,
@@ -56,6 +74,8 @@ impl Wording {
                 open: "김인턴 열기",
                 turn_off_computer_use: "컴퓨터 사용 끄기",
                 turn_on_computer_use: "컴퓨터 사용 켜기…",
+                hide_cursor: "커서 숨기기",
+                show_cursor: "커서 보이기",
                 clock_in: "출근",
                 clock_out: "퇴근",
                 change_location: "근무지 이동",
@@ -71,6 +91,8 @@ impl Wording {
                 open: "Open Intern Kim",
                 turn_off_computer_use: "Turn Off Computer Use",
                 turn_on_computer_use: "Turn On Computer Use…",
+                hide_cursor: "Hide Cursor",
+                show_cursor: "Show Cursor",
                 clock_in: "Clock In",
                 clock_out: "Clock Out",
                 change_location: "Change Location",
@@ -131,13 +153,13 @@ struct ClockRequest<'a> {
 pub fn install<R: Runtime>(app: &App<R>) -> tauri::Result<()> {
     let wording = Wording::of(Language::of_this_computer());
     let app_version = app.package_info().version.to_string();
-    let is_allowed = tauri_plugin_desktop_control::is_allowed(app.handle());
+    let computer_use = ComputerUse::of(app.handle());
     let handle = app.handle().clone();
     let asking = app.handle().clone();
     menu_bar_native::install(
         wording,
         versions_of(&app_version, None),
-        is_allowed,
+        computer_use,
         move |action| perform(&handle, action),
         move || ask_the_page_for_its_state(&asking),
     );
@@ -152,8 +174,9 @@ pub fn install<R: Runtime>(app: &App<R>) -> tauri::Result<()> {
 fn follow_desktop_control<R: Runtime>(app: &App<R>) {
     let handle = app.handle().clone();
     app.listen_any(tauri_plugin_desktop_control::CHANGED_EVENT, move |_| {
-        let is_allowed = tauri_plugin_desktop_control::is_allowed(&handle);
-        let shown = handle.run_on_main_thread(move || menu_bar_native::show_allowed(is_allowed));
+        let computer_use = ComputerUse::of(&handle);
+        let shown =
+            handle.run_on_main_thread(move || menu_bar_native::show_computer_use(computer_use));
         if let Err(error) = shown {
             eprintln!("the menu bar kept an old desktop control state: {error}");
         }
@@ -231,6 +254,7 @@ fn perform<R: Runtime>(app: &AppHandle<R>, action: Action) {
     match action {
         Action::OpenApp => show_main_window(app),
         Action::ToggleDesktopControl => toggle_desktop_control(app),
+        Action::ToggleCursor => tauri_plugin_desktop_control::toggle_cursor(app),
         Action::CheckForUpdates => menu_bar_update_check::start(app),
         Action::OpenSettings => open_settings(app),
         Action::Quit => app.exit(0),
