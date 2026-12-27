@@ -8,6 +8,7 @@ dark on it.
 """
 
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from tauri_shipping import ShipFailure, run
@@ -20,7 +21,9 @@ ICON_SIZE = 112
 LABEL_SIZE = 13
 APPLICATION_POSITION = (180, 170)
 APPLICATIONS_POSITION = (480, 170)
+FINDER_WAIT_SECONDS = 20
 LAYOUT_WAIT_SECONDS = 20
+SECONDS_BETWEEN_LOOKS = 0.5
 LAYOUT_FILE = ".DS_Store"
 BACKGROUND_PICTURE_RECORD = b"pBBk"
 
@@ -63,15 +66,28 @@ def holds_the_background_picture(layout: Path) -> bool:
     return layout.exists() and BACKGROUND_PICTURE_RECORD in layout.read_bytes()
 
 
-def wait_for_the_layout(volume: Path) -> None:
-    layout = volume / LAYOUT_FILE
-    deadline = time.monotonic() + LAYOUT_WAIT_SECONDS
-    while not holds_the_background_picture(layout):
+def wait_until(is_so: Callable[[], bool], seconds: float, failure: str) -> None:
+    deadline = time.monotonic() + seconds
+    while not is_so():
         if time.monotonic() > deadline:
-            raise ShipFailure(
-                f"Finder did not write the window layout of {volume} with its background picture within {LAYOUT_WAIT_SECONDS} seconds"
-            )
-        time.sleep(0.5)
+            raise ShipFailure(f"{failure} within {seconds} seconds")
+        time.sleep(SECONDS_BETWEEN_LOOKS)
+
+
+def finder_shows(volume: Path, scratch: Path) -> bool:
+    return run(["osascript", "-e", f'tell application "Finder" to exists disk "{volume.name}"'], scratch).strip() == "true"
+
+
+def wait_for_finder(volume: Path, scratch: Path) -> None:
+    wait_until(lambda: finder_shows(volume, scratch), FINDER_WAIT_SECONDS, f"Finder did not notice {volume}")
+
+
+def wait_for_the_layout(volume: Path) -> None:
+    wait_until(
+        lambda: holds_the_background_picture(volume / LAYOUT_FILE),
+        LAYOUT_WAIT_SECONDS,
+        f"Finder did not write the window layout of {volume} with its background picture",
+    )
 
 
 def arrange_window(writable: Path, application: Path, background: Path, scratch: Path) -> None:
@@ -80,6 +96,7 @@ def arrange_window(writable: Path, application: Path, background: Path, scratch:
         raise ShipFailure(f"{volume} is already mounted, and Finder would arrange that one: eject it and run again")
     run(["hdiutil", "attach", str(writable), "-readwrite", "-noverify", "-noautoopen"], scratch)
     try:
+        wait_for_finder(volume, scratch)
         run(["osascript", "-e", layout_script(application.stem, application.name, background.name)], scratch)
         wait_for_the_layout(volume)
         run(["sync"], scratch)
