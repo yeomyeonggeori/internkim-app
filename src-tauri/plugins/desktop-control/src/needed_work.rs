@@ -1,5 +1,5 @@
 use crate::{
-    capabilities::{BROWSER_STATION, SHELL},
+    capabilities::{BROWSER_STATION, DESKTOP_STATION, SHELL},
     commands::NOT_ALLOWED,
     shell,
     station::{Outcome, Station, ERROR_FIELD, REQUEST_ID_FIELD},
@@ -34,7 +34,9 @@ async fn outcome_of(
         return shell::answer(work).await;
     }
     match station {
-        Some(station) if needs == BROWSER_STATION => station.answer(work).await,
+        Some(station) if [BROWSER_STATION, DESKTOP_STATION].contains(&needs) => {
+            station.answer(work).await
+        }
         _ => Outcome::NotRun(format!("this computer does not run {needs:?}")),
     }
 }
@@ -46,14 +48,17 @@ mod tests {
     use tauri::async_runtime::block_on;
 
     #[test]
-    fn work_that_needs_the_browser_station_is_answered_with_the_stations_line() {
+    fn browser_and_desktop_work_is_answered_with_the_stations_line() {
         block_on(async {
             let fake = FakeStation::bundled();
             let work = request("request-1", "snapshot");
 
-            let answered = answer(true, Some(&fake.station()), BROWSER_STATION, &work).await;
+            let station = fake.station();
+            for needs in [BROWSER_STATION, DESKTOP_STATION] {
+                let answered = answer(true, Some(&station), needs, &work).await;
 
-            assert_eq!(answered, Ok(work));
+                assert_eq!(answered, Ok(work.clone()), "{needs}");
+            }
         });
     }
 
@@ -124,7 +129,7 @@ mod tests {
 
             assert_eq!(
                 ended,
-                Err("the browser station ended before it answered".to_string())
+                Err("the station ended before it answered".to_string())
             );
         });
     }

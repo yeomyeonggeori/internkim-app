@@ -33,6 +33,7 @@ pub const CHANGED_EVENT: &str = "desktop-control://changed";
 const RUN_LIMIT: Duration = Duration::from_secs(110);
 const PERMISSIONS_LIMIT: Duration = Duration::from_secs(15);
 const BROWSERS_DIRECTORY: &str = "browsers";
+const DESKTOP_FIELD: &str = "desktop";
 
 struct DesktopControl {
     consent: Mutex<Consent>,
@@ -50,6 +51,28 @@ impl DesktopControl {
             macos_helper: helper.as_deref(),
             session: None,
         }
+    }
+
+    async fn cursor_session(&self) -> Option<String> {
+        let sidecar = self.sidecar().await;
+        self.cursor
+            .session(
+                sidecar,
+                self.consent().language,
+                self.local_data_dir.as_deref(),
+            )
+            .await
+    }
+
+    async fn naming_its_session(&self, mut work: serde_json::Value) -> serde_json::Value {
+        let session = serde_json::json!({
+            "name": self.cursor_session().await,
+            "macosHelperPath": self.sidecar().await.macos_helper,
+        });
+        if let Some(fields) = work.as_object_mut() {
+            fields.insert(DESKTOP_FIELD.to_string(), session);
+        }
+        work
     }
 
     async fn let_go(&self) {
@@ -137,13 +160,8 @@ async fn run(
 ) -> Result<Answer, String> {
     let _turn = control.turn.lock().await;
     let program = program.unwrap_or_else(|| commands::DEFAULT_PROGRAM.to_string());
-    let consent = control.consent();
-    let session = if consent.is_allowed {
-        let sidecar = control.sidecar().await;
-        control
-            .cursor
-            .session(sidecar, consent.language, control.local_data_dir.as_deref())
-            .await
+    let session = if control.consent().is_allowed {
+        control.cursor_session().await
     } else {
         None
     };
@@ -165,7 +183,18 @@ async fn answer<R: Runtime>(
     needs: String,
     work: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
+    let works_the_desktop = needs == capabilities::DESKTOP_STATION;
+    let _turn = if works_the_desktop {
+        Some(control.turn.lock().await)
+    } else {
+        None
+    };
     let is_allowed = control.consent().is_allowed;
+    let work = if works_the_desktop && is_allowed {
+        control.naming_its_session(work).await
+    } else {
+        work
+    };
     let answered = needed_work::answer(is_allowed, control.station.as_ref(), &needs, &work).await;
     if let Ok(answer) = &answered {
         handoff::tell(&app, &work, answer);
