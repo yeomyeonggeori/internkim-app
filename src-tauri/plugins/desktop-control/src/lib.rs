@@ -25,7 +25,7 @@ use tauri::{
     plugin::{Builder, TauriPlugin},
     AppHandle, Emitter, Manager, RunEvent, Runtime, State, WebviewWindow,
 };
-use visible_cursor::VisibleCursor;
+use visible_cursor::{CursorLook, VisibleCursor};
 
 pub use handoff::{HeldHandoff, HELD_EVENT, RELEASED_EVENT};
 
@@ -55,13 +55,21 @@ impl DesktopControl {
 
     async fn cursor_session(&self) -> Option<String> {
         let sidecar = self.sidecar().await;
-        self.cursor
-            .session(
-                sidecar,
-                self.consent().language,
-                self.local_data_dir.as_deref(),
-            )
-            .await
+        self.cursor.session(sidecar, self.cursor_look()).await
+    }
+
+    async fn redraw_its_cursor(&self) {
+        let sidecar = self.sidecar().await;
+        self.cursor.redraw(sidecar, self.cursor_look()).await;
+    }
+
+    fn cursor_look(&self) -> CursorLook<'_> {
+        let consent = self.consent();
+        CursorLook {
+            language: consent.language,
+            image_directory: self.local_data_dir.as_deref(),
+            is_hidden: consent.is_cursor_hidden,
+        }
     }
 
     async fn naming_its_session(&self, mut work: serde_json::Value) -> serde_json::Value {
@@ -76,7 +84,7 @@ impl DesktopControl {
     }
 
     async fn let_go(&self) {
-        self.cursor.hide(self.sidecar().await).await;
+        self.cursor.end(self.sidecar().await).await;
         if let Some(station) = &self.station {
             station.stop().await;
         }
@@ -135,11 +143,11 @@ async fn ask_and_remember<R: Runtime>(
     window: &WebviewWindow<R>,
     language: Language,
 ) -> Result<(), String> {
-    let consent = Consent {
-        is_allowed: consent::ask(window, language).await,
-        has_been_asked: true,
-        language,
-    };
+    let is_allowed = consent::ask(window, language).await;
+    let consent = app
+        .state::<DesktopControl>()
+        .consent()
+        .answered(is_allowed, language);
     consent::write(app, consent)?;
     apply(app, consent);
     Ok(())
@@ -293,13 +301,29 @@ pub fn stop<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+pub fn is_cursor_hidden<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<DesktopControl>()
+        .is_some_and(|control| control.consent().is_cursor_hidden)
+}
+
+pub fn toggle_cursor<R: Runtime>(app: &AppHandle<R>) {
+    let consent = app
+        .state::<DesktopControl>()
+        .consent()
+        .with_its_cursor_toggled();
+    apply(app, consent);
+    if let Err(error) = consent::write(app, consent) {
+        eprintln!("the agent's cursor changed for this session but was not saved: {error}");
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        app.state::<DesktopControl>().redraw_its_cursor().await;
+    });
+}
+
 fn stop_and_remember<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    let language = app.state::<DesktopControl>().consent().language;
-    let consent = Consent {
-        is_allowed: false,
-        has_been_asked: true,
-        language,
-    };
+    let current = app.state::<DesktopControl>().consent();
+    let consent = current.answered(false, current.language);
     apply(app, consent);
     consent::write(app, consent)
 }

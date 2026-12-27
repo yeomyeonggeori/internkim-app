@@ -1,5 +1,7 @@
 use crate::{
-    menu_bar::{versions_text, worked_text, Action, Attendance, ClockKind, Version, Wording},
+    menu_bar::{
+        versions_text, worked_text, Action, Attendance, ClockKind, ComputerUse, Version, Wording,
+    },
     menu_bar_icon,
     menu_bar_move_row::MoveRow,
     menu_bar_section_views,
@@ -47,9 +49,10 @@ pub const MENU_ITEM_HEIGHT: f64 = 22.0;
 const HIGHLIGHT_INSET: f64 = 5.0;
 const HIGHLIGHT_RADIUS: f64 = 5.0;
 
-const PLAIN_ACTIONS: [Action; 5] = [
+const PLAIN_ACTIONS: [Action; 6] = [
     Action::OpenApp,
     Action::ToggleDesktopControl,
+    Action::ToggleCursor,
     Action::CheckForUpdates,
     Action::OpenSettings,
     Action::Quit,
@@ -176,6 +179,7 @@ struct MenuBar {
     target: Retained<Target>,
     header: Retained<HeaderView>,
     toggle: Retained<NSMenuItem>,
+    cursor_toggle: Retained<NSMenuItem>,
     clock_in: Retained<NSMenuItem>,
     clock_out: Retained<NSMenuItem>,
     clock_out_view: Retained<ClockOutView>,
@@ -194,7 +198,7 @@ thread_local! {
 pub fn install(
     wording: Wording,
     versions: Vec<Version>,
-    is_allowed: bool,
+    computer_use: ComputerUse,
     perform: impl Fn(Action) + 'static,
     on_open: impl Fn() + 'static,
 ) {
@@ -215,17 +219,26 @@ pub fn install(
             versions_text: RefCell::new(versions_text(&versions)),
         },
     );
-    let header_view = HeaderView::new(mtm, wording, is_allowed, target.clone());
+    let header_view = HeaderView::new(mtm, wording, computer_use.is_allowed, target.clone());
     let header = titled_item(mtm, wording.name);
     header.setView(Some(&header_view));
     let toggle = action_item(
         mtm,
         &target,
-        toggle_title(wording, is_allowed),
+        toggle_title(wording, computer_use.is_allowed),
         Action::ToggleDesktopControl,
         "",
     );
-    header.setSubmenu(Some(&header_submenu(mtm, &target, wording, &toggle)));
+    let cursor_toggle = action_item(
+        mtm,
+        &target,
+        cursor_toggle_title(wording, computer_use.is_cursor_hidden),
+        Action::ToggleCursor,
+        "",
+    );
+    cursor_toggle.setHidden(!computer_use.is_allowed);
+    let toggles = [&*toggle, &*cursor_toggle];
+    header.setSubmenu(Some(&header_submenu(mtm, &target, wording, toggles)));
     let clock_in = titled_item(mtm, wording.clock_in);
     let clock_out_view = ClockOutView::new(mtm, wording.clock_out, target.clone());
     let clock_out = titled_item(mtm, wording.clock_out);
@@ -269,6 +282,7 @@ pub fn install(
         target,
         header: header_view,
         toggle,
+        cursor_toggle,
         clock_in,
         clock_out,
         clock_out_view,
@@ -293,16 +307,23 @@ pub fn show_update_check(title: &str, is_enabled: bool) {
     });
 }
 
-pub fn show_allowed(is_allowed: bool) {
+pub fn show_computer_use(computer_use: ComputerUse) {
     MENU_BAR.with_borrow(|slot| {
         let Some(menu_bar) = slot else {
             return;
         };
-        menu_bar.header.show_allowed(is_allowed);
+        menu_bar.header.show_allowed(computer_use.is_allowed);
         menu_bar.toggle.setTitle(&NSString::from_str(toggle_title(
             menu_bar.wording,
-            is_allowed,
+            computer_use.is_allowed,
         )));
+        menu_bar
+            .cursor_toggle
+            .setTitle(&NSString::from_str(cursor_toggle_title(
+                menu_bar.wording,
+                computer_use.is_cursor_hidden,
+            )));
+        menu_bar.cursor_toggle.setHidden(!computer_use.is_allowed);
     });
 }
 
@@ -550,6 +571,14 @@ fn toggle_title(wording: Wording, is_allowed: bool) -> &'static str {
     }
 }
 
+fn cursor_toggle_title(wording: Wording, is_cursor_hidden: bool) -> &'static str {
+    if is_cursor_hidden {
+        wording.show_cursor
+    } else {
+        wording.hide_cursor
+    }
+}
+
 fn status_item_with(
     mtm: MainThreadMarker,
     menu: &NSMenu,
@@ -714,13 +743,15 @@ fn header_submenu(
     mtm: MainThreadMarker,
     target: &Target,
     wording: Wording,
-    toggle: &NSMenuItem,
+    toggles: [&NSMenuItem; 2],
 ) -> Retained<NSMenu> {
     let submenu = NSMenu::new(mtm);
     submenu.setAutoenablesItems(false);
     submenu.addItem(&action_item(mtm, target, wording.open, Action::OpenApp, ""));
     submenu.addItem(&NSMenuItem::separatorItem(mtm));
-    submenu.addItem(toggle);
+    for toggle in toggles {
+        submenu.addItem(toggle);
+    }
     submenu
 }
 

@@ -18,9 +18,27 @@ pub struct Consent {
     pub has_been_asked: bool,
     #[serde(default)]
     pub language: Language,
+    #[serde(default)]
+    pub is_cursor_hidden: bool,
 }
 
 impl Consent {
+    pub fn answered(self, is_allowed: bool, language: Language) -> Self {
+        Self {
+            is_allowed,
+            has_been_asked: true,
+            language,
+            ..self
+        }
+    }
+
+    pub fn with_its_cursor_toggled(self) -> Self {
+        Self {
+            is_cursor_hidden: !self.is_cursor_hidden,
+            ..self
+        }
+    }
+
     pub fn is_undecided(self) -> bool {
         !self.is_allowed && !self.has_been_asked
     }
@@ -67,6 +85,27 @@ mod tests {
     fn an_answer_either_way_is_a_decision() {
         assert!(!consent_from(r#"{"is_allowed":false,"has_been_asked":true}"#).is_undecided());
         assert!(!consent_from(r#"{"is_allowed":true,"has_been_asked":true}"#).is_undecided());
+    }
+
+    #[test]
+    fn a_consent_saved_before_the_cursor_could_be_hidden_shows_it() {
+        let saved = consent_from(r#"{"is_allowed":true,"has_been_asked":true,"language":"ko"}"#);
+
+        assert!(!saved.is_cursor_hidden);
+    }
+
+    #[test]
+    fn a_hidden_cursor_stays_hidden_when_computer_use_is_turned_off_and_on() {
+        let hidden = Consent::default()
+            .answered(true, Language::Ko)
+            .with_its_cursor_toggled();
+
+        let again = hidden
+            .answered(false, Language::Ko)
+            .answered(true, Language::Ko);
+
+        assert!(again.is_allowed && again.is_cursor_hidden);
+        assert!(!again.with_its_cursor_toggled().is_cursor_hidden);
     }
 
     #[test]
