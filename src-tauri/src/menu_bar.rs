@@ -8,6 +8,7 @@ use tauri::{App, AppHandle, Emitter, Listener, Manager, Runtime};
 pub const STATE_REQUESTED_EVENT: &str = "menu-bar://state-requested";
 pub const STATE_EVENT: &str = "menu-bar://state";
 pub const CLOCK_EVENT: &str = "menu-bar://clock";
+pub const CLOCK_FAILED_EVENT: &str = "menu-bar://clock-failed";
 const APP_LABEL: &str = "Intern Kim";
 const HOST_LABEL: &str = "host";
 const MAIN_WINDOW_LABEL: &str = "main";
@@ -200,6 +201,16 @@ fn follow_the_page<R: Runtime>(app: &App<R>, app_version: String) {
         });
         if let Err(error) = shown {
             eprintln!("the menu bar kept an old page state: {error}");
+        }
+    });
+    let failure_handle = app.handle().clone();
+    app.listen_any(CLOCK_FAILED_EVENT, move |_| {
+        let shown = failure_handle.run_on_main_thread({
+            let app = failure_handle.clone();
+            move || show_main_window(&app)
+        });
+        if let Err(error) = shown {
+            eprintln!("the app window did not open to show a clock failure: {error}");
         }
     });
 }
