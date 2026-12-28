@@ -39,7 +39,7 @@ final class AttendanceWidgetDrawing {
         List<WorkLocation> offered = AttendancePickerLocations.offered(entry.today, choice, entry.locations);
         AttendanceWidgetPhase phase = AttendanceWidgetPhase.of(entry);
 
-        if (size.isMedium() && isChoosingLocation && phase != AttendanceWidgetPhase.onLeave && !offered.isEmpty()) {
+        if (size.isMedium() && isChoosingLocation && phase != AttendanceWidgetPhase.onLeave && !entry.hasUnclosedEarlierClockIn() && !offered.isEmpty()) {
             views.setViewVisibility(R.id.attendance_widget_today, View.GONE);
             views.setViewVisibility(R.id.attendance_widget_picker, View.VISIBLE);
             AttendanceWidgetPicker.draw(context, views, palette, offered, entry.today.isWorking(), size.isTall());

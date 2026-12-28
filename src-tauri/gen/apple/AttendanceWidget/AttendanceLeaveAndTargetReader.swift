@@ -1,11 +1,16 @@
 import Foundation
 
 enum AttendanceLeaveAndTargetReader {
-    static func activeLeave(api: AttendanceAPI, keeping cached: AttendanceActiveLeave?) async -> AttendanceActiveLeave? {
+    static func currentState(
+        api: AttendanceAPI,
+        keepingLeave cachedLeave: AttendanceActiveLeave?,
+        keepingLatestClockIn cachedLatestClockInAt: String?
+    ) async -> (activeLeave: AttendanceActiveLeave?, latestClockInAt: String?) {
         do {
-            return try await api.current().activeLeave
+            let current = try await api.current()
+            return (current.activeLeave, current.latestClockInAt)
         } catch {
-            return cached
+            return (cachedLeave, cachedLatestClockInAt)
         }
     }
 

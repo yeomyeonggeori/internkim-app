@@ -42,6 +42,9 @@ final class AttendanceWidgetCache {
     @Nullable
     ActiveLeave leave;
 
+    @Nullable
+    String latestClockInAt;
+
     AttendanceWidgetCache(String origin, @Nullable String timeZone) {
         this.origin = origin;
         this.timeZone = timeZone;
@@ -93,6 +96,7 @@ final class AttendanceWidgetCache {
             rowsTrustedUntil = now + rowsTrustedFor;
         } else if (added != null) {
             rows = appending(added, rows);
+            latestClockInAt = AttendanceRow.clockIn.equals(added.kind) ? added.occurredAt : null;
             rowsTrustedUntil = now + rowsTrustedFor;
         } else {
             rowsTrustedUntil = null;

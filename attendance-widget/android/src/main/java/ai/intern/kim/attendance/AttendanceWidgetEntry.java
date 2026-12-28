@@ -24,6 +24,9 @@ final class AttendanceWidgetEntry {
     @Nullable
     final String personName;
 
+    @Nullable
+    final String latestClockInAt;
+
     AttendanceWidgetEntry(
         long date,
         AttendanceToday today,
@@ -32,7 +35,8 @@ final class AttendanceWidgetEntry {
         @Nullable String failure,
         boolean isStale,
         @Nullable ActiveLeave leave,
-        @Nullable String personName
+        @Nullable String personName,
+        @Nullable String latestClockInAt
     ) {
         this.date = date;
         this.today = today;
@@ -42,6 +46,7 @@ final class AttendanceWidgetEntry {
         this.isStale = isStale;
         this.leave = leave;
         this.personName = personName;
+        this.latestClockInAt = latestClockInAt;
     }
 
     static AttendanceWidgetEntry failed(long date, String failure, boolean isRetriedSoon) {
@@ -53,6 +58,7 @@ final class AttendanceWidgetEntry {
             failure,
             isRetriedSoon,
             null,
+            null,
             null
         );
     }
@@ -63,5 +69,12 @@ final class AttendanceWidgetEntry {
 
     boolean isOnLeave() {
         return leave != null && !today.isWorking() && leave.isActive(date);
+    }
+
+    boolean hasUnclosedEarlierClockIn() {
+        if (today.isWorking() || latestClockInAt == null) return false;
+        Long started = CompanyClock.moment(latestClockInAt);
+        if (started == null) return false;
+        return CompanyClock.day(started, timeZone).compareTo(CompanyClock.day(date, timeZone)) < 0;
     }
 }

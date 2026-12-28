@@ -17,6 +17,7 @@ struct AttendanceWidgetCache: Codable {
     var timeZone: String? = nil
     var personName: String? = nil
     var activeLeave: AttendanceActiveLeave? = nil
+    var latestClockInAt: String? = nil
     var weeklyTarget: AttendanceWeeklyTarget? = nil
     var workPolicyFetchedAt: Date? = nil
 
@@ -95,6 +96,7 @@ struct AttendanceWidgetCache: Codable {
             rowsTrustedUntil = now.addingTimeInterval(Self.rowsTrustedFor)
         } else if let added {
             rows = Self.appending(added, to: rows)
+            latestClockInAt = added.kind == "clock_in" ? added.occurredAt : nil
             rowsTrustedUntil = now.addingTimeInterval(Self.rowsTrustedFor)
         } else {
             rowsTrustedUntil = nil

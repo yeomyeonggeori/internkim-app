@@ -73,4 +73,33 @@ public class ActiveLeaveTest {
 
         assertNull(leave.today(wednesdayAfternoon, seoul));
     }
+
+    @Test
+    public void anUnclosedEarlierClockInIsDetectedOnlyWhenNotWorkingToday() {
+        AttendanceWidgetEntry stale = new AttendanceWidgetEntry(
+            wednesdayAfternoon,
+            AttendanceToday.nothing(),
+            java.util.Collections.emptyList(),
+            seoul,
+            null,
+            false,
+            null,
+            null,
+            "2026-09-21T00:00:00Z"
+        );
+        assertTrue(stale.hasUnclosedEarlierClockIn());
+
+        AttendanceWidgetEntry sameDay = new AttendanceWidgetEntry(
+            wednesdayAfternoon,
+            AttendanceToday.nothing(),
+            java.util.Collections.emptyList(),
+            seoul,
+            null,
+            false,
+            null,
+            null,
+            "2026-09-23T00:00:00Z"
+        );
+        assertFalse(sameDay.hasUnclosedEarlierClockIn());
+    }
 }

@@ -2,6 +2,12 @@ import Foundation
 
 struct AttendanceCurrent: Decodable {
     let activeLeave: AttendanceActiveLeave?
+    let latestEvent: AttendanceEvent?
+
+    var latestClockInAt: String? {
+        guard let latestEvent, latestEvent.kind == "clock_in" else { return nil }
+        return latestEvent.occurredAt
+    }
 }
 
 struct AttendanceActiveLeave: Codable, Equatable {
