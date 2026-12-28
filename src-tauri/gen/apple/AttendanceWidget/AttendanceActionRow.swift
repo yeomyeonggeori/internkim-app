@@ -26,7 +26,7 @@ struct AttendanceActionRow: View {
             }
             Button(intent: HomeClockOutIntent()) { primary(Text("Clock out")) }
                 .buttonStyle(.plain)
-        } else if entry.isOnLeave {
+        } else if entry.isOnLeave || entry.hasUnclosedEarlierClockIn {
             primary(Text("Clock in"))
         } else if entry.locations.isEmpty {
             primary(Text("Clock in"), fill: palette.primary.opacity(Self.disabledOpacity))
@@ -88,7 +88,7 @@ struct AttendanceNoticeLine: View {
 
     static func message(for entry: AttendanceEntry) -> Text? {
         if let refusal = entry.refusal { return Text(verbatim: refusal) }
-        guard !entry.today.isWorking, !entry.isOnLeave, entry.locations.isEmpty else { return nil }
+        guard !entry.today.isWorking, !entry.isOnLeave, !entry.hasUnclosedEarlierClockIn, entry.locations.isEmpty else { return nil }
         return Text("No work location registered")
     }
 }

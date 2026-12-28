@@ -38,7 +38,7 @@ final class AttendanceWidgetSummary {
         @Nullable String refusal
     ) {
         if (refusal != null) return new Message(refusal, true);
-        if (phase == AttendanceWidgetPhase.working || phase == AttendanceWidgetPhase.onLeave) return null;
+        if (phase == AttendanceWidgetPhase.working || phase == AttendanceWidgetPhase.onLeave || entry.hasUnclosedEarlierClockIn()) return null;
         if (entry.locations.isEmpty()) return new Message(context.getString(R.string.attendance_widget_no_workplace), true);
         return null;
     }

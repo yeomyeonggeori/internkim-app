@@ -95,4 +95,15 @@ final class AttendanceLeaveTests: XCTestCase {
 
         XCTAssertFalse(leave.covers(try moment("2026-12-16T13:00:00+09:00")))
     }
+
+    func testLatestEventDecodesUnclosedClockInOnly() throws {
+        let clockedIn = """
+        {"activeLeave":null,"latestEvent":{"id":"e1","kind":"clock_in","occurredAt":"2026-12-14T09:00:00+09:00","location":"Office"}}
+        """
+        let clockedOut = """
+        {"activeLeave":null,"latestEvent":{"id":"e2","kind":"clock_out","occurredAt":"2026-12-14T18:00:00+09:00","location":null}}
+        """
+        XCTAssertEqual(try JSONDecoder().decode(AttendanceCurrent.self, from: Data(clockedIn.utf8)).latestClockInAt, "2026-12-14T09:00:00+09:00")
+        XCTAssertNil(try JSONDecoder().decode(AttendanceCurrent.self, from: Data(clockedOut.utf8)).latestClockInAt)
+    }
 }

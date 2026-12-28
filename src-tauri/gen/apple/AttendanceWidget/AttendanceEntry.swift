@@ -11,6 +11,7 @@ struct AttendanceEntry: TimelineEntry {
     var isChoosingLocation = false
     var personName: String? = nil
     var activeLeave: AttendanceActiveLeave? = nil
+    var latestClockInAt: String? = nil
     var weekEarlierMinutes = 0
     var weeklyTarget: AttendanceWeeklyTarget? = nil
 
@@ -29,6 +30,12 @@ struct AttendanceEntry: TimelineEntry {
     var isOnLeave: Bool {
         guard !today.isWorking, let activeLeave else { return false }
         return activeLeave.covers(date)
+    }
+
+    var hasUnclosedEarlierClockIn: Bool {
+        guard !today.isWorking, let latestClockInAt,
+              let started = AttendanceToday.moment(latestClockInAt) else { return false }
+        return CompanyClock.day(of: started, in: timeZone) < CompanyClock.day(of: date, in: timeZone)
     }
 
     var leaveSpan: AttendanceLeaveSpan? {

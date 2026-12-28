@@ -23,7 +23,7 @@ struct AttendanceWidgetView: View {
                 .multilineTextAlignment(.center)
                 .lineLimit(3)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if family != .systemSmall, entry.isChoosingLocation, !entry.isOnLeave, !entry.offeredLocations.isEmpty {
+        } else if family != .systemSmall, entry.isChoosingLocation, !entry.isOnLeave, !entry.hasUnclosedEarlierClockIn, !entry.offeredLocations.isEmpty {
             AttendanceLocationPicker(
                 locations: entry.offeredLocations,
                 isMoving: entry.today.isWorking,

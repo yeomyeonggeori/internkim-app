@@ -31,7 +31,7 @@ final class AttendanceWidgetButtons {
             if (showsSecondary) drawMove(context, views);
             return;
         }
-        if (phase == AttendanceWidgetPhase.onLeave) {
+        if (phase == AttendanceWidgetPhase.onLeave || entry.hasUnclosedEarlierClockIn()) {
             views.setOnClickPendingIntent(R.id.attendance_widget_primary, AttendanceWidgetActions.openApp(context));
             return;
         }

@@ -107,6 +107,7 @@ final class AttendanceJSON {
         cache.personName = optionalString(object, "personName");
         JSONObject leave = object.optJSONObject("leave");
         cache.leave = leave == null ? null : ActiveLeave.of(new JSONObject().put("activeLeave", leave));
+        cache.latestClockInAt = optionalString(object, "latestClockInAt");
         return cache;
     }
 
@@ -121,6 +122,7 @@ final class AttendanceJSON {
         object.putOpt("timeZone", cache.timeZone);
         object.putOpt("personName", cache.personName);
         if (cache.leave != null) object.put("leave", of(cache.leave));
+        object.putOpt("latestClockInAt", cache.latestClockInAt);
         return object;
     }
 

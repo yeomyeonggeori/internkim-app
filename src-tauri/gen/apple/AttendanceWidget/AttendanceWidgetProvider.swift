@@ -98,17 +98,22 @@ struct AttendanceProvider: AppIntentTimelineProvider {
                 rows = shown
                 isStale = isStale || cache.rowsTrustedUntil.map { now >= $0 } ?? true
             } else {
-                async let leaveRead = AttendanceLeaveAndTargetReader.activeLeave(api: api, keeping: cache.activeLeave)
+                async let currentRead = AttendanceLeaveAndTargetReader.currentState(
+                    api: api,
+                    keepingLeave: cache.activeLeave,
+                    keepingLatestClockIn: cache.latestClockInAt
+                )
                 let listed = try await api.listed(
                     from: AttendanceWeek.listedFrom(now: now, in: zone),
                     to: CompanyClock.day(of: now, in: zone)
                 )
-                let leave = await leaveRead
+                let current = await currentRead
                 AttendanceWidgetCache.amend(origin: origin) {
                     $0.rows = listed.attendance
                     $0.rowsListedAt = now
                     $0.personName = listed.personName
-                    $0.activeLeave = leave
+                    $0.activeLeave = current.activeLeave
+                    $0.latestClockInAt = current.latestClockInAt
                 }
                 rows = listed.attendance
             }
@@ -130,6 +135,7 @@ struct AttendanceProvider: AppIntentTimelineProvider {
                 failure: nil,
                 personName: refreshed.personName,
                 activeLeave: refreshed.activeLeave,
+                latestClockInAt: refreshed.latestClockInAt,
                 weekEarlierMinutes: AttendanceWeek.earlierDaysMinutes(rows: rows, now: now, in: zone),
                 weeklyTarget: weeklyTarget
             )

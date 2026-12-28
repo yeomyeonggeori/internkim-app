@@ -48,10 +48,17 @@ final class AttendanceAPI {
         }
     }
 
-    @Nullable
-    ActiveLeave activeLeave() throws Failure {
+    CurrentState currentState() throws Failure {
         try {
-            return ActiveLeave.of(invoke("attendance_current_get", new JSONObject()));
+            JSONObject current = invoke("attendance_current_get", new JSONObject());
+            ActiveLeave leave = ActiveLeave.of(current);
+            JSONObject latest = current.optJSONObject("latestEvent");
+            String latestClockInAt = null;
+            if (latest != null && AttendanceRow.clockIn.equals(latest.optString("kind"))) {
+                String occurredAt = latest.optString("occurredAt");
+                if (!occurredAt.isEmpty()) latestClockInAt = occurredAt;
+            }
+            return new CurrentState(leave, latestClockInAt);
         } catch (JSONException unreadable) {
             throw unreadableAnswer("attendance_current_get", unreadable);
         }
@@ -132,6 +139,20 @@ final class AttendanceAPI {
             int read;
             while ((read = reading.read(chunk)) != -1) held.write(chunk, 0, read);
             return held.toString(StandardCharsets.UTF_8.name());
+        }
+    }
+
+    static final class CurrentState {
+
+        @Nullable
+        final ActiveLeave leave;
+
+        @Nullable
+        final String latestClockInAt;
+
+        CurrentState(@Nullable ActiveLeave leave, @Nullable String latestClockInAt) {
+            this.leave = leave;
+            this.latestClockInAt = latestClockInAt;
         }
     }
 

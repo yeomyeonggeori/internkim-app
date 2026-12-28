@@ -50,36 +50,42 @@ final class AttendanceWidgetReader {
             );
             String personName = cache.personName;
             ActiveLeave leave = cache.leave;
+            String latestClockInAt = cache.latestClockInAt;
             if (rows != null) {
                 isStale = isStale || cache.rowsTrustedUntil == null || now >= cache.rowsTrustedUntil;
             } else {
                 AttendanceListing listed = api.sinceYesterday(now, zone);
-                ActiveLeave answered = activeLeave(api, cache.leave);
+                AttendanceAPI.CurrentState answered = currentState(api, cache.leave, cache.latestClockInAt);
                 AttendanceWidgetCacheStore.amend(context, origin, held -> {
                     held.rows = listed.rows;
                     held.rowsListedAt = now;
                     held.personName = listed.personName;
-                    held.leave = answered;
+                    held.leave = answered.leave;
+                    held.latestClockInAt = answered.latestClockInAt;
                 });
                 rows = listed.rows;
                 personName = listed.personName;
-                leave = answered;
+                leave = answered.leave;
+                latestClockInAt = answered.latestClockInAt;
             }
 
             AttendanceToday today = AttendanceToday.of(rows, now, zone);
-            return new AttendanceWidgetEntry(now, today, settings.workLocations, zone, null, isStale, leave, personName);
+            return new AttendanceWidgetEntry(now, today, settings.workLocations, zone, null, isStale, leave, personName, latestClockInAt);
         } catch (AttendanceAPI.Failure failure) {
             return AttendanceWidgetEntry.failed(now, failure.getMessage(), failure.getCause() instanceof IOException);
         }
     }
 
-    @Nullable
-    private static ActiveLeave activeLeave(AttendanceAPI api, @Nullable ActiveLeave held) {
+    private static AttendanceAPI.CurrentState currentState(
+        AttendanceAPI api,
+        @Nullable ActiveLeave heldLeave,
+        @Nullable String heldLatestClockInAt
+    ) {
         try {
-            return api.activeLeave();
+            return api.currentState();
         } catch (AttendanceAPI.Failure failure) {
-            Log.w(logTag, "the active leave could not be read, so the widget keeps the last one it knew", failure);
-            return held;
+            Log.w(logTag, "the current attendance state could not be read, so the widget keeps the last one it knew", failure);
+            return new AttendanceAPI.CurrentState(heldLeave, heldLatestClockInAt);
         }
     }
 
@@ -89,6 +95,6 @@ final class AttendanceWidgetReader {
         List<AttendanceRow> rows = new ArrayList<>(cache.rows);
         if (cache.pending != null) rows.add(cache.pending);
         AttendanceToday today = AttendanceToday.of(rows, now, zone);
-        return new AttendanceWidgetEntry(now, today, settings.workLocations, zone, null, false, cache.leave, cache.personName);
+        return new AttendanceWidgetEntry(now, today, settings.workLocations, zone, null, false, cache.leave, cache.personName, cache.latestClockInAt);
     }
 }
