@@ -10,7 +10,9 @@ use tauri::{
 
 const MAIN_WINDOW_LABEL: &str = "main";
 const APP_HOST: &str = "intern.kim";
-const DEFAULT_ENTRY_URL: &str = "https://intern.kim/attendance/";
+const DEFAULT_ENTRY_URL: &str = "https://intern.kim/assistant/";
+const HOME_ROUTE: &str = "assistant";
+const WIDGET_ROUTE: &str = "attendance";
 const LAST_COMPANY_FILE: &str = "last-company-slug";
 
 // Kept in step with web/src/lib/company-path.ts (`reservedFirstSegments`).
@@ -121,8 +123,8 @@ pub fn record_on_page_load<R: Runtime>(
     if webview.label() != MAIN_WINDOW_LABEL || payload.event() != PageLoadEvent::Finished {
         return;
     }
-    // During an initial load of /attendance/ the SPA may immediately redirect to /<slug>/attendance/,
-    // so only forget on explicit auth/onboarding pages here; unprefixed /attendance/ is handled when
+    // During an initial load of /assistant/ the SPA may immediately redirect to /<slug>/assistant/,
+    // so only forget on explicit auth/onboarding pages here; unprefixed /assistant/ is handled when
     // the window loses focus or closes.
     match classify_url(payload.url(), false) {
         UrlAction::Remember(slug) => persist_slug(webview.app_handle(), Some(slug)),
@@ -167,7 +169,6 @@ fn current_company_slug<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
     shown.or_else(|| app.try_state::<LastCompanyMemory>()?.slug())
 }
 
-#[cfg(target_os = "macos")]
 fn company_page(slug: Option<&str>, route: &str) -> Option<Url> {
     let path = match slug.filter(|candidate| is_company_slug(candidate)) {
         Some(slug) => format!("{slug}/{route}/"),
@@ -211,7 +212,7 @@ fn resolve_startup_url(configured: &WebviewUrl, saved_slug: Option<&str>) -> Opt
         return None;
     }
     let slug = saved_slug.filter(|candidate| is_company_slug(candidate))?;
-    Url::parse(&format!("https://{APP_HOST}/{slug}/attendance/")).ok()
+    company_page(Some(slug), HOME_ROUTE)
 }
 
 fn classify_url(url: &Url, forget_unprefixed_home: bool) -> UrlAction {
@@ -225,7 +226,7 @@ fn classify_url(url: &Url, forget_unprefixed_home: bool) -> UrlAction {
     if first == "auth" || first == "start" {
         return UrlAction::Forget;
     }
-    if forget_unprefixed_home && (first.is_empty() || first == "attendance") {
+    if forget_unprefixed_home && (first.is_empty() || first == HOME_ROUTE || first == WIDGET_ROUTE) {
         return UrlAction::Forget;
     }
     UrlAction::Ignore
@@ -277,13 +278,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builds_company_attendance_url_only_for_valid_slugs() {
+    fn builds_company_home_url_only_for_valid_slugs() {
         let default = WebviewUrl::External(Url::parse(DEFAULT_ENTRY_URL).unwrap());
         assert_eq!(
             resolve_startup_url(&default, Some("acme-corp"))
                 .unwrap()
                 .as_str(),
-            "https://intern.kim/acme-corp/attendance/"
+            "https://intern.kim/acme-corp/assistant/"
         );
         assert!(resolve_startup_url(&default, None).is_none());
         assert!(resolve_startup_url(&default, Some("attendance")).is_none());
@@ -311,6 +312,17 @@ mod tests {
     }
 
     #[test]
+    fn the_configured_window_opens_the_default_entry() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(config["app"]["windows"][0]["url"], DEFAULT_ENTRY_URL);
+        assert_eq!(
+            company_page(None, HOME_ROUTE).unwrap().as_str(),
+            DEFAULT_ENTRY_URL
+        );
+    }
+
+    #[test]
     fn leaves_non_default_configured_urls_alone() {
         let custom = WebviewUrl::External(Url::parse("https://intern.kim/auth/claim").unwrap());
         assert!(resolve_startup_url(&custom, Some("acme-corp")).is_none());
@@ -326,9 +338,11 @@ mod tests {
             UrlAction::Remember("acme".to_string())
         );
 
-        let home = Url::parse("https://intern.kim/attendance/").unwrap();
-        assert_eq!(classify_url(&home, false), UrlAction::Ignore);
-        assert_eq!(classify_url(&home, true), UrlAction::Forget);
+        for unprefixed in [DEFAULT_ENTRY_URL, "https://intern.kim/attendance/"] {
+            let page = Url::parse(unprefixed).unwrap();
+            assert_eq!(classify_url(&page, false), UrlAction::Ignore);
+            assert_eq!(classify_url(&page, true), UrlAction::Forget);
+        }
 
         let auth = Url::parse("https://intern.kim/auth/claim").unwrap();
         assert_eq!(classify_url(&auth, false), UrlAction::Forget);
